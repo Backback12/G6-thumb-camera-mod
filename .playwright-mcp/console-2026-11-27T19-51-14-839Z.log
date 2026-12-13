@@ -1,0 +1,5 @@
+[      90ms] [LOG] %cPeachr%c  Nice, you found the console. Nothing in here but state, ads and regret.
+Real bug? "Report a bug" in the menu pays in Premium time.
+Scraping? The good stuff needs a real browser. Sorry, curl. color:#ff6a1a;font-weight:900;font-size:20px;font-family:Bricolage Grotesque,sans-serif color:#c9b8a8;font-size:12px;line-height:1.6 @ https://peachr.tv/static/app.be61f215ec.js:10
+[     299ms] [ERROR] Failed to load resource: the server responded with a status of 400 () @ https://s.magsrv.com/v1/api.php:1
+[     389ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://peachr.tv/ads/ad-banner.js?_=1795809074996:1

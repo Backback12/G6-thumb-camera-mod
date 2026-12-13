@@ -1,4 +1,5 @@
 'use strict';
+if(!location.pathname.includes('/filter-editor/'))document.getElementById('firmware-link').hidden=true;
 const $=id=>document.getElementById(id),video=$('video'),editor=document.querySelector('.editor');
 const slots=Object.fromEntries(['camera','bars','image'].map(name=>{
   const input=$(name+'-input'),output=$(name+'-output');
@@ -6,6 +7,8 @@ const slots=Object.fromEntries(['camera','bars','image'].map(name=>{
 }));
 let state=G6.defaults(),presets=[],stream=null,cameraVersion=0,imageVersion=0,frame=0,lastFrame=0,assumedMean=128,library=null;
 let references=[{key:'editor',label:'Editor neutral (approximate)',note:"Editor identity/default values; not the camera's adaptive Normal.",values:G6.defaults()}],comparisons=[],tableIndices=new Map(),openSections=new Map();
+let activePreset=null,kernelSigned=true;
+const fingerprint=s=>JSON.stringify({enabled:s.enabled,edgeBypass:s.edgeBypass,records:G6.records(s)});
 function status(message){$('status').textContent=message;}
 function resize(slot,width,height){
   const scale=Math.min(1,480/Math.max(width,height));
@@ -49,7 +52,11 @@ function refreshComparisons(){
   comparisons.forEach(fn=>fn());adaptiveResult();
 }
 function changed(){
-  $('name').value=state.name;$('json').value=JSON.stringify({...state,record_hex:G6.records(state),register_bits:G6.registers(state),adaptive_color:{assumed_histogram_mean:assumedMean,...G6.adaptiveColor(state.color,assumedMean)}},null,2);
+  $('name').value=state.name;$('json').value=JSON.stringify({...state,record_hex:G6.records(state),register_bits:G6.registers(state),edge_request:G6.edgeRequest(state),adaptive_color:{assumed_histogram_mean:assumedMean,...G6.adaptiveColor(state.color,assumedMean)}},null,2);
+  const observation=$('preset-observation');observation.hidden=!activePreset?.hardware;
+  if(activePreset?.hardware){const edited=fingerprint(state)!==activePreset.fingerprint;observation.dataset.edited=String(edited);observation.textContent=`Hardware ${activePreset.key} (live + saved photos): ${activePreset.hardware}${edited?' Edited values: this observation applies to the original test recipe.':''}`;}
+  const request=G6.edgeRequest(state),model=state.preview.kernelModel;
+  $('kernel-preview-status').textContent=request.mode==='fixed'?`Kernel inspection: ${model==='none'?'off':model==='sum'?'legacy A+B':model==='bank-a'?'bank A':'bank B'}. Ordinary signed convolution only; not the camera's full edge response. T/U/V are stored, not simulated.`:request.mode==='bypass'?'Explicit edge bypass requested. Other enabled stages still preview.':'Normal/baseline edge is not simulated.';
   refreshComparisons();Object.values(slots).forEach(renderSlot);library?.update();
 }
 function control(parent,label,min,max,value,set,path=null,unknown=false){
@@ -61,13 +68,29 @@ function control(parent,label,min,max,value,set,path=null,unknown=false){
   range.oninput=()=>update(range);number.oninput=()=>update(number);row.append(text,range,number);parent.append(row);compare(row,path,()=>Number(number.value));
   if(path)bitInfo(row,path);
 }
-function section(stage,title,note){
+function section(stage,title,note,toggle=true){
   const details=document.createElement('details');details.dataset.stage=stage;details.open=openSections.get(stage)||false;
   const summary=document.createElement('summary');summary.textContent=title;
   const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=state.enabled[stage];check.setAttribute('aria-label',`Enable ${stage}`);check.onchange=()=>{state.enabled[stage]=check.checked;changed();};
-  label.append(check,` Enable ${stage}`);const p=document.createElement('p');p.className='note';p.textContent=note;
+  label.append(check,` Enable ${stage}`);label.hidden=!toggle;const p=document.createElement('p');p.className='note';p.textContent=note;
   const head=document.createElement('div');head.className='control heading';for(const t of ['Parameter','','Value','Ref / delta']){const span=document.createElement('span');span.textContent=t;head.append(span);}
   details.append(summary,label,p,head);$('controls').append(details);return details;
+}
+function kernelEditor(parent,bank){
+  const name='AB'[bank],path=['kernels',bank],key=path.join('.'),box=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=`Bank ${name}`;box.append(legend);parent.append(box);
+  const templates=G6.kernelTemplates(),choices=document.createElement('select');choices.setAttribute('aria-label',`Bank ${name} template`);choices.add(new Option('Choose a coefficient template…',''));for(const item of templates)choices.add(new Option(item.label,item.key));box.append(choices);
+  const inspect=document.createElement('button');inspect.textContent=`Inspect ${name}`;inspect.title='Select this bank for ordinary-convolution inspection when the fixed stage is requested.';inspect.onclick=()=>{state.preview.kernelModel=bank?'bank-b':'bank-a';$('kernel-model').value=state.preview.kernelModel;changed();};box.append(inspect);
+  const index=document.createElement('input');index.type='hidden';index.dataset.table=key;index.value=Math.max(0,Math.min(24,tableIndices.get(key)||0));box.append(index);
+  const grid=document.createElement('div');grid.className='kernel-grid';grid.setAttribute('aria-label',`Bank ${name} coefficients in record order`);box.append(grid);
+  const fields=[];const raw=document.createElement('textarea');raw.rows=2;raw.setAttribute('aria-label',`Bank ${name} coefficient list`);const stats=document.createElement('p');stats.className='note';
+  const shown=v=>kernelSigned?G6.signed(v,6):v;
+  function sync(){fields.forEach((input,i)=>{if(document.activeElement!==input)input.value=shown(state.kernels[bank][i]);input.min=kernelSigned?-32:0;input.max=kernelSigned?31:63;const info=G6.fieldInfo([...path,i],state.kernels[bank][i]);input.title=`${i}: raw ${info.raw}, 6-bit ${info.binary}, signed interpretation ${info.signed}; ${info.destination}`;});raw.value=state.kernels[bank].map(shown).join(',');const a=state.kernels[bank];stats.textContent=`${a.filter(v=>v!==0).length} nonzero taps · signed sum ${a.reduce((n,v)=>n+G6.signed(v,6),0)} (arithmetic interpretation only)`;}
+  for(let i=0;i<25;i++){const input=document.createElement('input');input.type='number';input.step=1;input.className=i===12?'kernel-center':'';input.setAttribute('aria-label',`Bank ${name} row ${Math.floor(i/5)+1} column ${i%5+1}`);fields.push(input);grid.append(input);
+    input.onfocus=()=>{index.value=i;refreshComparisons();};input.oninput=()=>{const n=Number(input.value);if(input.value===''||!Number.isInteger(n)||n<(kernelSigned?-32:0)||n>(kernelSigned?31:63)){input.setCustomValidity(`Use ${kernelSigned?'-32..31':'0..63'}`);return;}input.setCustomValidity('');index.value=i;state.kernels[bank][i]=n&63;changed();};
+  }
+  const selected=document.createElement('div');selected.className='kernel-selected';selected.append(`Selected ${name} tap · raw ref / delta `);compare(selected,()=>[...path,Number(index.value)],()=>state.kernels[bank][Number(index.value)]);bitInfo(selected,()=>[...path,Number(index.value)]);box.append(selected,stats);
+  const details=document.createElement('details'),summary=document.createElement('summary');details.dataset.stage=`kernel-list-${bank}`;details.open=openSections.get(details.dataset.stage)||false;summary.textContent='Bulk coefficient list';details.append(summary,raw);const apply=document.createElement('button');apply.textContent='Apply list';apply.onclick=()=>{const values=raw.value.trim().split(/[\s,]+/).map(Number),lo=kernelSigned?-32:0,hi=kernelSigned?31:63;if(values.length!==25||values.some(v=>!Number.isInteger(v)||v<lo||v>hi)){status(`Bank ${name}: enter 25 integers in ${lo}..${hi}.`);return;}state.kernels[bank]=values.map(v=>v&63);changed();};details.append(apply);box.append(details);
+  choices.onchange=()=>{const template=templates.find(t=>t.key===choices.value);if(!template)return;state.kernels[bank]=template.values.slice();fields.forEach(f=>f.setCustomValidity(''));choices.value='';changed();};comparisons.push(sync);sync();
 }
 function tableEditor(parent,label,path,get,set,length,max,make,unknown=false,displayMax=max){
   const key=path.join('.'),row=document.createElement('p'),index=document.createElement('input'),value=document.createElement('input');
@@ -130,14 +153,19 @@ function buildControls(){
   for(let c=0;c<3;c++)tableEditor(box,`${'RGB'[c]} LUT`,['lut',c],()=>state.lut[c],v=>state.lut[c]=v,256,255,[['Identity',()=>Array.from({length:256},(_,i)=>i)],['Invert',()=>Array.from({length:256},(_,i)=>255-i)],['Four levels',()=>Array.from({length:256},(_,i)=>85*Math.floor(i/64))],['Lift shadows',()=>Array.from({length:256},(_,i)=>Math.round(Math.sqrt(256*i)))]]);
   box=section('tone','Tone table: u16 copy, observed range 0..1023','Firmware copies all 16 bits; a hardware 10-bit mask is not proved. Curve scale starts at 1023 and expands for larger raw values. RGB/luma domain and interpolation remain unresolved; choose the illustrative domain under Preview assumptions.');
   tableEditor(box,'Tone',['tone'],()=>state.tone,v=>state.tone=v,256,65535,[['Linear 4*x',()=>Array.from({length:256},(_,i)=>4*i)]],true,1023);
-  box=section('edge','5x5 kernels / edge controls','Fixed-effect writer copies both kernels (low 6 bits) and clears B100[6:4]. Generic summed signed convolution is only an illustration; the two-bank ASIC response/normalization is unknown.');
+  box=section('edge','5×5 spatial banks / edge controls','Build 09 confirms LUT + edge coexistence and different A/B roles. A center-only or weighted-box bank still gave edges; two zero banks retained faint color. Plain A+B convolution is not a complete ISP model. Record rows are shown below; 09/17–18 responded opposite the simple screen-axis prediction. Signed arithmetic, scale and axes remain hypotheses.',false);
+  const modeRow=document.createElement('p'),mode=document.createElement('select');mode.setAttribute('aria-label','Edge stage request');for(const [value,label]of [['baseline','Normal / baseline (no override)'],['bypass','Explicit bypass (gate clear)'],['fixed','Fixed kernels (gate set)']])mode.add(new Option(label,value));mode.value=G6.edgeRequest(state).mode;mode.onchange=()=>{state.enabled.edge=mode.value==='fixed';state.edgeBypass=mode.value==='bypass';changed();};modeRow.append('Request ',mode);box.append(modeRow);
+  const display=document.createElement('label'),signed=document.createElement('input');signed.type='checkbox';signed.checked=kernelSigned;signed.id='kernel-signed';signed.onchange=()=>{kernelSigned=signed.checked;refreshComparisons();};display.append(signed,' Signed display −32…31 (interpretation); unchecked = raw 6-bit 0…63');box.append(display);
+  const swap=document.createElement('p');for(const [title,fn]of [['Copy A → B',()=>state.kernels[1]=state.kernels[0].slice()],['Copy B → A',()=>state.kernels[0]=state.kernels[1].slice()],['Swap banks',()=>[state.kernels[0],state.kernels[1]]=[state.kernels[1],state.kernels[0]]]]){const b=document.createElement('button');b.textContent=title;b.onclick=()=>{fn();changed();};swap.append(b);}box.append(swap);
+  kernelEditor(box,0);kernelEditor(box,1);
   const edgeNote=document.createElement('p');edgeNote.id='normal-edge-note';edgeNote.className='note';box.append(edgeNote);
-  for(let c=0;c<2;c++)tableEditor(box,`Kernel ${c}`,['kernels',c],()=>state.kernels[c],v=>state.kernels[c]=v,25,63,[['Zero',()=>Array(25).fill(0)],['Factory perimeter',()=>Array.from({length:25},(_,i)=>i===12?47:i<5||i>=20||i%5===0||i%5===4?1:0)]],true);
-  state.edgeControl.forEach((v,i)=>control(box,`Edge control ${i}`,0,[63,7,15][i],v,n=>state.edgeControl[i]=n,['edgeControl',i],true));
+  state.edgeControl.forEach((v,i)=>control(box,['T · weak-detail cutoff?','U · response / scale?','V · opaque control bits'][i],0,[63,7,15][i],v,n=>state.edgeControl[i]=n,['edgeControl',i],true));
+  const edgeLimits=document.createElement('p');edgeLimits.className='note';edgeLimits.textContent='T=20/40 suppressed noise then weak lines. U=0/7 changed noise/edge response; V=0 and 15 looked similar in 09/22–24. Exact equations are unknown; T/U/V are not simulated. A zero bank is not a bypass; NULL pointers select Normal templates. JSON editing is supported; firmware compilers still reject fixed-edge and explicit-bypass export.';box.append(edgeLimits);
   $('assumptions').replaceChildren();for(const [key,title,min,max] of [['saturationUnity','Saturation unity',1,31],['contrastPivot','Contrast pivot',0,255],['hueSpan','Hue span (degrees)',0,360],['kernelDivisor','Kernel divisor',1,1024],['kernelBias','Kernel bias',-255,255]])control($('assumptions'),title,min,max,state.preview[key],v=>state.preview[key]=v,['preview',key],true);
-  $('offset-model').value=state.preview.offsets;$('unknown-model').checked=state.preview.colorUnknown;$('tone-model').value=state.preview.toneDomain;$('order').value=state.preview.order.join(',');editor.scrollTop=scroll;
+  $('offset-model').value=state.preview.offsets;$('unknown-model').checked=state.preview.colorUnknown;$('tone-model').value=state.preview.toneDomain;$('kernel-model').value=state.preview.kernelModel;$('kernel-axes').value=state.preview.kernelAxes;$('order').value=state.preview.order.join(',');editor.scrollTop=scroll;
 }
-function load(s){state=G6.validate(s);buildControls();changed();}
+for(const [id,key]of [['kernel-model','kernelModel'],['kernel-axes','kernelAxes']])$(id).onchange=()=>{state.preview[key]=$(id).value;changed();};
+function load(s,preset=null){state=G6.validate(s);activePreset=preset?{...preset,fingerprint:fingerprint(state)}:null;buildControls();changed();}
 function stopCamera(){
   cameraVersion++;cancelAnimationFrame(frame);frame=0;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;$('stop').disabled=true;$('camera').disabled=false;
 }
@@ -166,7 +194,7 @@ $('image').onchange=async()=>{
   try{const picture=new Image();picture.src=url;await picture.decode();if(token!==imageVersion)return;const s=slots.image;resize(s,picture.naturalWidth,picture.naturalHeight);s.ctx.drawImage(picture,0,0,s.input.width,s.input.height);s.ready=true;renderSlot(s);$('image-status').textContent=file.name;}
   catch(e){if(token===imageVersion)$('image-status').textContent=e.message;}finally{URL.revokeObjectURL(url);$('image').value='';}
 };
-$('preset').onchange=()=>{if(library&&!library.detach()){$('preset').value='';return;}const preset=presets.find(p=>p.key===$('preset').value);load(preset?preset.state:G6.defaults());status(`${state.name}: approximate preview; unresolved effects are not guaranteed to match hardware.`);};
+$('preset').onchange=()=>{if(library&&!library.detach()){$('preset').value='';return;}const preset=presets.find(p=>p.key===$('preset').value);load(preset?preset.state:G6.defaults(),preset);status(`${state.name}: approximate preview; unresolved effects are not guaranteed to match hardware.`);};
 $('reset').onclick=()=>{if(library&&!library.detach())return;$('preset').value='';load(G6.defaults());};$('name').oninput=()=>{state.name=$('name').value.slice(0,200);changed();};
 $('reference').onchange=refreshComparisons;$('offset-model').onchange=()=>{state.preview.offsets=$('offset-model').value;changed();};$('unknown-model').onchange=()=>{state.preview.colorUnknown=$('unknown-model').checked;changed();};
 $('tone-model').onchange=()=>{state.preview.toneDomain=$('tone-model').value;changed();};$('show-bits').onchange=()=>editor.classList.toggle('bits-off',!$('show-bits').checked);
@@ -176,5 +204,5 @@ $('copy').onclick=async()=>{const text=JSON.stringify(G6.compact(state));try{awa
 $('load').onchange=async()=>{try{const f=$('load').files[0];if(!f)return;const parsed=await G6Files.read(f);if(library&&!library.detach())return;load(parsed.state);$('preset').value='';status('Config loaded.');}catch(e){status(`JSON: ${e.message}`);}finally{$('load').value='';}};
 window.addEventListener('pagehide',stopCamera);buildControls();placeholder(slots.camera,'Camera off');placeholder(slots.image,'Choose an image');bars();changed();
 library=G6Files.mount({getConfig:()=>JSON.parse($('json').value),applyConfig:s=>{load(s);$('preset').value='';},status});
-fetch('/presets.json').then(r=>{if(!r.ok)throw Error('Preset request failed');return r.json();}).then(list=>{presets=list;for(const p of list)$('preset').add(new Option(`${p.bookmark?'★ ':''}${p.state.name}`,p.key));}).catch(e=>status(e.message));
-fetch('/references.json').then(r=>{if(!r.ok)throw Error('Reference request failed; restart the Node server.');return r.json();}).then(list=>{references=[references[0],...list];for(const ref of list)$('reference').add(new Option(ref.label,ref.key));refreshComparisons();}).catch(e=>status(e.message));
+fetch('./presets.json').then(r=>{if(!r.ok)throw Error('Preset request failed');return r.json();}).then(list=>{presets=list;for(const p of list)$('preset').add(new Option(`${p.bookmark?'★ ':''}${p.state.name}`,p.key));}).catch(e=>status(e.message));
+fetch('./references.json').then(r=>{if(!r.ok)throw Error('Reference request failed.');return r.json();}).then(list=>{references=[references[0],...list];for(const ref of list)$('reference').add(new Option(ref.label,ref.key));refreshComparisons();}).catch(e=>status(e.message));

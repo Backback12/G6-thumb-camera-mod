@@ -25,6 +25,10 @@
   .bits { grid-column: 1 / -1; font: 10px ui-monospace,monospace; color: #555; overflow-wrap: anywhere; }
   .bits-off .bits { display: none; } #adaptive-result { white-space: pre-wrap; font-size: 11px; }
   .curve { width: 100%; height: 120px; display: block; touch-action: none; border: 1px solid #ccc; cursor: crosshair; }
+  .kernel-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; margin: 8px 0; }
+  .kernel-grid input[type=number] { width: 100%; min-width: 0; box-sizing: border-box; text-align: center; border: 1px solid #aaa; }
+  .kernel-grid input.kernel-center { border: 2px solid #444; } .kernel-selected { font-size: 11px; overflow-wrap: anywhere; }
+  #preset-observation { border: 1px solid #bbb; padding: 6px; } #kernel-preview-status { display: block; }
   input[type=range] { width: 100%; margin: 1px; } input[type=number] { width: 60px; padding: 0; }
   input[size],select { max-width: 98%; } textarea { width: 96%; min-height: 45px; font-size: 11px; }
   .note { color: #555; } #status { min-height: 20px; } summary { cursor: pointer; }
@@ -34,7 +38,7 @@
     .source-controls { min-height: 115px; font-size: 11px; } .source-controls button { font-size: 11px; }
   }
 </style>
-<h1>G6 filter editor</h1>
+<h1>G6 filter editor</h1><a id="firmware-link" href="../" target="_blank" rel="noopener">Firmware editor</a>
 <p>Approximate ISP preview. Firmware values are preserved exactly; appearance is not a hardware prediction.</p>
 <main><section class="preview">
 <div class="slots">
@@ -55,12 +59,14 @@
   <figure><figcaption>After</figcaption><canvas id="image-output" width="480" height="320"></canvas></figure></section>
 </div>
 <p id="status" role="status" aria-live="polite">One configuration applies to all three sources.</p>
+<small id="kernel-preview-status" class="note"></small>
 <video id="video" muted playsinline hidden></video>
 </section><section class="editor" aria-label="Filter parameters">
 <p><label>Preset <select id="preset"><option value="">Neutral preview</option></select></label>
   <button id="reset">Reset</button><button id="save">Save JSON</button><button id="copy">Copy config</button>
   <label>Load JSON <input id="load" type="file" accept=".json,application/json"></label></p>
 <p><label>Name <input id="name" value="Untitled"></label></p>
+<p id="preset-observation" class="note" hidden></p>
 <fieldset><legend>Filter folder</legend>
   <button id="folder-open">Open folder</button><button id="folder-refresh" disabled>Refresh</button>
   <input id="folder-fallback" type="file" webkitdirectory multiple hidden aria-label="Read-only filter folder">
@@ -83,6 +89,9 @@
   <label>Matrix offsets <select id="offset-model"><option value="ignore">Ignore (meaning unresolved)</option><option value="signed">Signed 7-bit additive hypothesis</option><option value="unsigned">Unsigned additive hypothesis</option></select></label><br>
   <label class="unknown">Tone domain <select id="tone-model"><option value="rgb">Per RGB channel (hypothesis)</option><option value="luma">Luma adjustment (hypothesis)</option></select></label><br>
   <label><input type="checkbox" id="unknown-model">Illustrate word 1 as luma gain and word 3 as hue rotation (speculative)</label>
+  <p><label>Kernel inspection <select id="kernel-model"><option value="bank-a">Ordinary convolution: A only</option><option value="bank-b">Ordinary convolution: B only</option><option value="sum">Legacy A+B inspection (not an ISP model)</option><option value="none">No kernel simulation; edit raw values</option></select></label><br>
+  <label>Inspection axes <select id="kernel-axes"><option value="record">Record rows → image rows (hypothesis)</option><option value="transpose">Transpose sampling axes (hypothesis)</option></select></label></p>
+  <p class="note unknown">Kernel inspection is approximate math, not a recreation of build 09. T/U/V, residual color, bank mixing and noise are not simulated. Edge follows the RGB LUT in the working preview order; 09/26 supports coexistence and is consistent with that order, but does not prove the ASIC sequence.</p>
   <p class="note">This does not reproduce the bookmarked primary-band or blue-shadow effects. Words 4..12 and edge control fields are stored only; the adaptive gain calculation is shown separately.</p>
   <div id="assumptions"></div>
   <label>Stage order <input id="order" size="55" value="matrix,color,saturation,lut,tone,edge"></label><button id="apply-order">Apply order</button>
@@ -92,5 +101,5 @@
   <textarea id="json" readonly aria-label="Parameter JSON and record bytes" rows="10"></textarea>
 </details>
 </section></main>
-<script src="/model.js"></script><script src="/files.js"></script><script src="/app.js"></script>
+<script src="./model.js"></script><script src="./files.js"></script><script src="./app.js"></script>
 </html>

@@ -1,6 +1,6 @@
 # Firmware test builds
 
-Builds **01..08 have owner feedback**. Build 08 identifies nine color-strength bands ordered dark to bright; 07 supports LUT palettes and saturation-bit masking. Further LUT-only calibration is deprioritized. Every update timestamp must exceed the installed firmware; rebuild before returning to an older file.
+Builds **01..09 have owner feedback**. Build 10 tests cartoon lines, limited palettes, blue and yellow tones, and ways to suppress white areas. Build 09 confirms live/saved LUT + edge coexistence and distinct spatial-bank roles. Bookmarks include 09/9 bold primaries and 09/14 white-edge overlay. Rebuild older files with a newer timestamp before switching back.
 
 Source: original backup, SHA-256 `278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6babd15d194a41e286184`. New files are **1,048,575 bytes**: full little-endian Unix timestamp at `0x14..0x17`, then exactly one final `FF` removed. Asset bytes are original.
 
@@ -17,12 +17,14 @@ Source: original backup, SHA-256 `278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6ba
 | [filters-06-calibration](filters-06-calibration/hx330x_sdk.bin) | 1795378051 | 2026-11-22T20:07:31.000Z | Combined offset and color calibration; Normal + 14 test filters. |
 | [filters-07-poster-bits](filters-07-poster-bits/hx330x_sdk.bin) | 1795388951 | 2026-11-22T23:09:11.000Z | LUT/primary posterization and bit masking; Normal + 20 test filters. |
 | [filters-08-nine-controls](filters-08-nine-controls/hx330x_sdk.bin) | 1795496042 | 2026-11-24T04:54:02.000Z | Nine brightness-adapted color controls; Normal + 20 test filters. |
+| [filters-09-convolution](filters-09-convolution/hx330x_sdk.bin) | 1795928531 | 2026-11-29T05:02:11.000Z | Convolution, controls and stage combinations; Normal + 26 test filters. |
+| [filters-10-cartoon](filters-10-cartoon/hx330x_sdk.bin) | 1796010700 | 2026-11-30T03:51:40.000Z | Cartoon palettes, line art and highlight control; Normal + 24 test filters. |
 
-Rebuild 08: `node tests/tools/patch_g6.js --tests --round 5 --force`; 07 uses round 4. Earlier rounds: 1 = 01..03, 2 = 04/05, 3 = 06. Add `--min-timestamp NUMBER` when needed. All known files supply the timestamp floor; rebuilding one round preserves the others.
+Rebuild 10 with `node tests/tools/patch_g6.js --tests --round 7 --force`. Rounds 6/5/4 make builds 09/08/07 respectively. Earlier rounds 1/2/3 make 01..03, 04/05 and 06. Add `--min-timestamp NUMBER` when needed. Saved test and custom binaries supply the timestamp floor.
 
 Latest [07/08 feedback](../FILTERS_Plan.md#hardware-feedback-builds-07-and-08): 07/8 is the preferred cartoon bookmark (replaces 07/7). Build-08 shadow noise and brightness-band observations are diagnostic notes. Original 04/7 was unobserved; the same offsets were later tested at 06/7.
 
-**Position 0 = startup Normal**; short Down advances and Up reverses. 01..05 have 0..7; 06 has 0..14; 07/08 have 0..20 (the twenty-first Down returns to Normal).
+**Position 0 = startup Normal.** Short Down advances and Up reverses. Build 10 has positions 0..24. [Build 10 test guide](filters-10-cartoon/README.md) · [Build 09 test guide](filters-09-convolution/README.md).
 
 Keep scene, lighting and EV/WB fixed. In 08, compare every probe with position 1, noting which hues/brightness bands change, whether effects follow an object across the screen, and whether gray/white/black, detail or noise change. In 07, compare 1/2/10/11/3 for matched LUT/color effects; 18/19 should match and 20 should be grayscale.
 
@@ -195,12 +197,84 @@ SHA-256: `cb7ce05a85f7bbda2a8821fc16f5a5a9ca890eaecc9531cb66b0755edf0846e2`.
 
 SHA-256: `9355e680f73f43cd390a99e5099e8118b077318d593044a9931594415b65a313`.
 
-Build 03 repurposes inactive templates at `0x81614..0x81773`. Build 05 uses the same area for four 88-byte records and `0x8DF20..0x8E027` for three more, replacing part of the unused ID-1F-only tone table. Neither build selects edge/1F effects; grayscale matrix `0x8177E`, baseline tone table `0x8DD20`, and media remain intact. No flash-tail allocation or convolution tests are included.
+## filters-09-convolution
+
+Normal + 26 probes. Explicit requested bypass, factory edges, two-bank/center/spatial kernels, control fields and matched matrix/saturation/color/LUT combinations. Pixel arithmetic and stage order remain hardware questions.
+
+| Position | Effect ID | Test | What to compare |
+| ---: | --- | --- | --- |
+| 0 | `00` | Normal | Original sensor/mode-dependent processing, including its normal edge path. |
+| 1 | `19` | Requested edge bypass | Compare with Normal and 2: edge mode 0 / B004 bit 11 clear; baseline sharpening is NOT the bypass control. |
+| 2 | `1A` | Factory colored edges; T=0 | Reference for fixed kernels and controls: stock A, zero B, T/U/V = 0/4/15. |
+| 3 | `1B` | Factory colored edges; T=20 | Compare with 2/4: does weak detail/noise disappear, or does brightness/gain change? |
+| 4 | `1C` | Factory colored edges; T=40 | Compare with 2/3; reproduces the formerly unobserved factory 2C configuration. |
+| 5 | `1D` | Grayscale matrix + edge | Compare with 6/2: original factory-style matrix and edge coexist. |
+| 6 | `1E` | Grayscale matrix; edge bypass | Matched matrix-only control for 5. |
+| 7 | `20` | Zero saturation; edge bypass | Matched saturation-only control for 8; compare brightness with matrix grayscale 6. |
+| 8 | `21` | Zero saturation + edge | Compare with 7/2/5: combine the 17-byte stage with fixed edge. |
+| 9 | `22` | Primary-palette color; edge bypass | Word 1 = 64; matched 88-byte-only control for 10 (06/11-like recipe). |
+| 10 | `23` | Primary-palette color + edge | Compare with 9/2: do the primary bands remain with spatial outlines? |
+| 11 | `24` | A center-only +1 | All other taps and bank B zero; tests direct contribution/normalization, NOT a proven identity. |
+| 12 | `25` | A center-only +16 | Compare with 11: does center gain scale, clip, invert, or behave as a residual? |
+| 13 | `26` | Perimeter kernel; center -16 | Only stock center EF -> F0 changes (low six bits 47 -> 48). Signed sum becomes 0 versus -1 in 2. |
+| 14 | `27` | Stock kernel in B only | Compare with 2: zero A, stock B. Tests whether the two banks have the same role. |
+| 15 | `28` | Stock kernel in both banks | Compare with 2/14: test combination versus replacement, without assuming serial convolution. |
+| 16 | `29` | 3x3 weighted box in A; sum 16 | Blur candidate only: 1-2-1 / 2-4-2 / 1-2-1, zero B. ASIC normalization is unknown. |
+| 17 | `2A` | Sobel X in A | Look at vertical versus horizontal edges; signed -1/-2 encoding is a hypothesis about the ASIC. |
+| 18 | `2B` | Sobel Y in A | Compare with 17 using the same lines/text; kernel axes should swap if the spatial interpretation holds. |
+| 19 | `2C` | Both kernels zero; stage enabled | Compare with requested bypass 1 and stock 2: output may be blank, residual/pass-through, or something else. |
+| 20 | `01` | Stock edge; U=0 | Compare with 2 (U=4): vary only the 3-bit B100[9:7] field. |
+| 21 | `04` | Identity LUT + edge; U=7 | Compare with 24 (U=4), not adaptive Normal: same identity LUT contents, maximum 3-bit U. |
+| 22 | `05` | Identity LUT + edge; V=0 | Compare with 24 (V=15): vary only B100[3:0], same identity LUT contents. |
+| 23 | `02` | Identity LUT; edge bypass | Matched fixed-LUT control for 24/25; L0 and L2 are both identity in this build. |
+| 24 | `03` | Identity LUT + stock edge | Matched edge control for 21/22/26; compare with 23 for requested edge on/off. |
+| 25 | `06` | Four-level RGB LUT; edge bypass | Matched LUT-only control for 26; compare with identity 23. |
+| 26 | `07` | Four-level RGB LUT + stock edge | Compare 23/24/25/26. Are outlines spatial while interiors remain posterized? |
+
+SHA-256: `6a4fc273b72cc242b1a931f5c9ff99e1ab3c43d33ade7749f90badbaa8dd712d`.
+
+## filters-10-cartoon
+
+Normal + 24 looks. Matched posterized and capped palettes, sparse RGB and brightness-based duotones, stock and narrow line kernels, bank-B polarity and fixed brightness comparisons.
+
+| Position | Effect ID | Test | What to compare |
+| ---: | --- | --- | --- |
+| 0 | `00` | Normal | Original adaptive color and edge behavior. |
+| 1 | `19` | Identity / bypass | Fixed identity LUT and edge bypass. Use as the plain comparison. |
+| 2 | `1A` | Identity / stock A | Compare with 1 to see white areas caused by enabling the stock edge stage. |
+| 3 | `1B` | Full four-level / bypass | Each channel uses 0, 85, 170, 255. Compare with 10 to isolate the LUT cap. |
+| 4 | `1C` | Full four-level / stock A, T=0 | Matches the posterized edge recipe from 09/26. Compare with 5 and 6 for noise and faint lines. |
+| 5 | `1D` | Full four-level / stock A, T=20 | Dark outline candidate. Compare with 3 and 11 for white interiors and dark lines. |
+| 6 | `1E` | Full four-level / stock A, T=40 | Same palette and kernel as 5. Look for cleaner flats and loss of weak lines. |
+| 7 | `20` | Full four-level / stock B | White-outline overlay candidate. Compare with A in 5 and reversed B in 9. |
+| 8 | `21` | Full four-level / narrow A | Compare with 5 for thinner outlines, less halo or lost detail. |
+| 9 | `22` | Full four-level / reversed B | Compare with 7. Reversed coefficients try for dark lines over the fills. Polarity is unknown. |
+| 10 | `23` | Capped four-level / bypass | Each channel uses 20, 78, 138, 200 at the same thresholds as 3. |
+| 11 | `24` | Capped four-level / stock A | Compare with 5 and 10. If white flats return here, the edge stage contributes to the whiteness. |
+| 12 | `25` | Capped four-level / stock B | Compare with 7 and 10 for preserved fills and white outlines. |
+| 13 | `26` | Capped four-level / narrow A | Compare with 8 and 11 for a softer palette and thinner ink. |
+| 14 | `27` | Capped four-level / fixed brightness 128 | Same LUT and edge kernel as 11. Fixed color record is the control for 15. |
+| 15 | `28` | Capped four-level / fixed brightness 80 | Only color word 2 changes versus 14. Check whether white interiors darken while lines survive. |
+| 16 | `29` | Blue shadows / yellow highlights | Shared brightness estimate feeds two swatches with a split at input 128. Edge bypass. |
+| 17 | `2A` | Blue/yellow / stock A | Compare with 16. Look for dark outlines around objects and at the blue/yellow boundary. |
+| 18 | `2B` | Blue/yellow / stock B | Compare with 16 and 17 for a white-outline overlay with the two fills. |
+| 19 | `2C` | Blue/yellow / narrow A | Compare with 17 for thinner dark lines and cleaner flat areas. |
+| 20 | `01` | Blue/yellow / reversed B | Compare with 18 for a dark overlay over the two fills. |
+| 21 | `02` | Two levels per RGB channel / bypass | Independent RGB thresholds produce up to eight nominal colors. Each channel uses 26 or 222. |
+| 22 | `03` | Two levels per RGB channel / narrow A | Compare with 21 for a limited full-color palette with lines. |
+| 23 | `04` | Brick shadows / cyan highlights | Same brightness split as 16 with LUT channels swapped. Edge bypass. |
+| 24 | `05` | Brick/cyan / narrow A | Compare with 23 and with blue/yellow ink in 19. |
+
+SHA-256: `fb27b3138526403bc2f2fd14b1aeccfbd5e111db199f664d577c35ac920cb25b`.
+
+Build 03 repurposes inactive templates at `0x81614..0x81773`. Build 05 uses the same area for four 88-byte records and `0x8DF20..0x8E027` for three more, replacing part of the unused ID-1F-only tone table. Neither build selects edge/1F effects; grayscale matrix `0x8177E`, baseline tone table `0x8DD20`, and media remain intact. Those builds include no convolution tests.
 
 Build 06 uses seven matrices at `0x81614..0x816BB`, two color records at `0x816BC..0x8176B`, and five at `0x8DF20..0x8E0D7`. These replace inactive edge/parameter and ID-1F tone data. All selected edge bytes are zero; ID 1F is absent. Baseline tone table, channel LUTs, grayscale matrix and media remain intact. The build is independent of earlier patches.
 
 Build 07 uses four color records at `0x81614..0x81773`, five at `0x8DF20..0x8E0D7`, and three 17-byte curves at `0x8E0D8/8E0EC/8E100`. LUTs L0/L1/L3/L4 become 8/4/2/8-level tables; L2 identity and adaptive baseline tables are preserved. LUT probes and positions 1/10 share the same fixed color-control pointer; position 3 changes only word 1 versus 2. Selected LUT IDs have their grayscale matrix cleared. No 1F/edge effects, media changes or flash-tail allocation.
 
 Build 08 stores full 88-byte records at `0x81614 + 88*i` (4), `0x8DF20 + 88*i` (14), and `0x8E520 + 88*i` (2). Inactive effect templates, ID-1F tone data and unused LUTs are repurposed; selected IDs are 01 and 19..2C excluding 1F, so all channel-LUT paths restore baseline. L2 identity, adaptive baseline data, normal edge kernels, original media and flash tail remain intact. No new processing-code hooks.
+
+Build 09 replaces only the existing nonzero-edge dispatch `59A1C..59A93`. Original 4E6AC, Normal 4E2E0, LUT dispatcher and all boot/update code remain intact. Descriptors use `8DF20..8E0BF` (unused 1F tone); six kernels, one saturation and one color record use `8164C..8175F`. L0 becomes identity and L1 four-level; original L2 identity and other stock tables remain. No new RAM bank, heap request, media edits or FF-tail storage. Bypass requests clear profile edge mode and B004[11]. General editor edge compilation is unchanged.
 
 Technical details: [filter findings](../FILTERS.md), [analysis and test plan](../FILTERS_Plan.md), [patch recipes](../analysis/MODDING.md).

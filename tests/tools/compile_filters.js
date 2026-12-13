@@ -14,7 +14,7 @@ function compile(source,directory,{files}={}){
   const record=(bytes,note)=>{next=(next+3)&~3;if(next+bytes.length>0x81774)throw Error('Parameters exceed existing inactive slots.');const off=next;patch(off,bytes,note);next+=bytes.length;return off;};
   let bank=Buffer.alloc(0);const offsets=[];
   for(const f of filters){
-    if(f.state.enabled.tone||f.state.enabled.edge)throw Error(`${f.file}: tone/edge compilation is unsupported.`);
+    if(f.state.enabled.tone||f.state.enabled.edge||f.state.edgeBypass)throw Error(`${f.file}: tone/edge compilation (including explicit bypass) is unsupported.`);
     if(f.state.enabled.lut){offsets.push(bank.length);bank=Buffer.concat([bank,...f.state.lut.map(a=>Buffer.from(a))]);}else offsets.push(0xFFFFFFFF);
   }
   const descriptors=record(Buffer.concat(offsets.map(u32)),'per-filter LUT offsets');

@@ -2,7 +2,50 @@
 
 All analysis uses `original/backup1.bin`, 1,048,576 bytes with SHA-256 `278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6babd15d194a41e286184`. Offsets below are **file offsets**. The image is little-endian OpenRISC; flash is addressed as `0x06000000 + file offset`.
 
+## Firmware analysis audit (2026-11-28)
+
+**The original firmware is partially understood.** The saved Ghidra export covers **32 selected routines**. The broader OpenRISC listing spans file offsets `0x200` through `0x6BFFF` and includes data decoded as instructions. The repository has no complete function inventory or code/data map from which to calculate a whole-firmware completion percentage. [Ghidra export](analysis/ghidra_focus.txt) · [Assembly ranges](tools/disassemble.py) · [Selected instruction listings](analysis/key_routines.txt)
+
+### Completed inventories
+
+| Area | What the existing work accounts for |
+| --- | --- |
+| Embedded media and artwork | All 5 recovered WAVs and 5 JPEGs have offsets and lengths. All 69 sprites have dimensions, pixel offsets and a shared palette. The icon index records a UI use for 29 sprites and leaves that field blank for 40. [Media inventory](analysis/assets.tsv) · [Icon inventory](analysis/icons.tsv) |
+| Menus and settings | All 18 settings definitions are mapped. All 160 English-block text records are indexed, including 13 language-name records that still contain placeholder glyphs. [Settings layout](analysis/MODDING.md#settings-are-data-driven) · [English text index](analysis/ui_text.tsv) |
+| Stock filter selection | The cycle table and both wrap points are mapped. Normal plus 26 table entries gives 27 positions and 25 distinct parameter combinations. The selector tables and parameter writers are identified. All eight experimental filter builds have owner feedback. [Stock filter map](FILTERS.md) · [Build catalog](binaries/README.md) |
+
+### Partial coverage and open questions
+
+| Area | Established | Still open and where to start |
+| --- | --- | --- |
+| Boot, update and memory | Boot copies, the SD update worker, allocator and stock filter buffers are identified. | Full startup sequence, remaining header meanings, displayed version formatting, recording-time heap headroom and whether the final `0xFF` region can be reused. [Header survey](analysis/manifest.json) · [Boot stub](analysis/header_stub_00004c_000120.txt) · [RAM evidence](FILTERS_Plan.md#lut-ram-and-expansion-evidence-2026-11-26) |
+| Buttons, lights and rotation | Photo/video key dispatch and separate LCD, status LED and photo-light paths are traced. | Physical Up-hold to event `1E`, LED timing and saved photo/video orientation. Start at the key defaults (`0x1384`) and rotation handler (`0x4031C`). [Button findings](#buttons-and-event-dispatch) |
+| UI and app modes | Six mode descriptors, the normal mode cycle, HUD layouts and 18 language blocks are located. | Other languages, remaining sprite uses and panel colors, plus entry/exit behavior of the omitted Play Audio mode. [UI resources](#bitmap-icons-and-ui-text) · [Mode descriptors](analysis/MODDING.md#mode-descriptors-and-cycling) |
+| Sensor and image processing | Two factory sensor profiles, ISP register packing and broad filter effects are documented. | Exact color and edge equations, tone domain, stage order, shadow noise and video behavior. Stock ID `2C` still lacks a separate camera observation. [Sensor profiles](analysis/MODDING.md#sensor-profiles-explain-baseline-differences) · [Open ISP questions](FILTERS_Plan.md#remaining-uncertainty-and-priorities) |
+| Recording, playback, storage and USB | Photo capture, video start/stop, file read/seek and app descriptors provide entry points. The string index identifies FAT, AVI and USB leads. | End-to-end recording, playback, filesystem and USB behavior lack comparable write-ups. Start with video start/stop at `0x47E14`/`0x47EB0` and the indexed driver labels. [Button handlers](#buttons-and-event-dispatch) · [String index](analysis/strings.tsv) |
+
+### What the Ghidra export missed
+
+**All 32 requested addresses produced a function body.** The export script has a fixed address list. The original Ghidra project was kept under `/tmp`, and the repository has no project-wide function list or cross-reference export. Which additional routines Ghidra discovered in that session remains unknown. [Export script](tools/AnalyzeG6.java) · [Saved output](analysis/ghidra_focus.txt)
+
+| Gap | Evidence and consequence |
+| --- | --- |
+| Known routines omitted from the export | The input dispatcher (`0x3F900`), mode manager (`0x3FB34`), video start/stop (`0x47E14` / `0x47EB0`) and settings resolver (`0x49854`) already have write-ups. The saved C omits their bodies, leaving out how button events reach app actions and how settings acquire values. [Button findings](#buttons-and-event-dispatch) · [Mode and settings map](analysis/MODDING.md) |
+| Pseudocode requiring an instruction check | Seven of the 32 bodies contain warning comments. Examples include overlapping globals in driver dispatch and a restarted register analysis in the filter edge writer. The project also records inaccurate special-purpose register (SPR) expressions. Use the saved instruction excerpts when interpreting GPIO or ISP register writes. [Saved C](analysis/ghidra_focus.txt) · [Instruction excerpts](analysis/key_routines.txt) · [Prior ISP checks](FILTERS_Plan.md#further-instruction-tracing) |
+| Limits of the companion surveys | The pointer index scans aligned literal flash addresses, omitting addresses assembled by instructions and pointers into RAM. The string index requires at least five printable ASCII bytes, so it omits glyph-encoded labels. The resource directory at `0x9E000` also lies beyond the broad assembly listing. Each index answers a different coverage question. [Survey script](tools/survey.py) · [Assembly ranges](tools/disassemble.py) · [UI resources](#bitmap-icons-and-ui-text) |
+
+### Plan for whole-image coverage
+
+1. **Account for every file offset.** Partition `0x00000–0xFFFFF` into non-overlapping ranges for confirmed code, tables/resources, padding and unknown bytes. Link each classification to evidence, record RAM aliases against the same file range, and reconcile the total to 1,048,576 bytes. The manifest, 16 KiB entropy survey and resource inventories give this pass a starting point. [Manifest](analysis/manifest.json) · [Entropy survey](analysis/entropy_16k.tsv)
+2. **Make function coverage reproducible.** Preserve the Ghidra version, language-module revision and import settings with exports of functions, memory blocks and cross-references. Compare the function list with documented entries and callback tables, including mode, key, timer and interrupt handlers. Track reviewed functions, unresolved indirect calls and outstanding decompiler warnings.
+3. **Trace complete camera workflows.** Start with one video from Record through file creation to gallery playback. Extend the same check to still capture, audio, settings persistence, power transitions and USB. For each, record the entry point, driver, observable result and any missing link. Record evidence that optional drivers such as the touch panel or G-sensor are active before counting them as camera features. [App descriptors](analysis/MODDING.md#mode-descriptors-and-cycling) · [Driver labels](analysis/strings.tsv)
+4. **Verify behavior the image alone cannot settle.** On stock hardware, record the full filter cycle, Up-hold behavior, saved-file orientation and LED timing. For image-processing claims, distinguish register writes from measured pixel output. Keep custom v0.2 cold-start and recording results with that build. [Stock observations](FILTERS_Plan.md#observed-appearance-and-likely-id) · [v0.2 validation record](FILTERS_Plan.md#v02-transient-heap-build-2026-11-26)
+
+For each subsequent audit, report **classified bytes / image bytes**, **reviewed functions / currently identified functions**, and **observed workflows / listed workflows** separately. Publish the remaining unknown ranges, indirect targets and hardware-only questions alongside those totals. A complete byte inventory can still contain functions whose behavior needs verification.
+
 ## Reproduce
+
+- The static [firmware editor](../firmware-editor/README.md) supports media/icon replacement, project folders, filter imports, WAV allocation and heap estimates. Uses existing code/data/WAV slots; exports stop at the original 26-custom-filter cycle limit or when no clean WAV space remains. Boot/update and trailing regions stay unchanged except the timestamp header. Icon replacement retains the shared palette and original dimensions.
 
 - `node tests/tools/patch_g6.js --tests --round 5 --force` repeats build 08 (Normal + 20 color-band probes) with a newer timestamp, preserving 01..07. All eight builds now have feedback; no new LUT-only batch is planned. See [analysis/MODDING.md](analysis/MODDING.md).
 - `node tests/filter-emulator/server.js` opens the dependency-free [filter editor](filter-emulator/README.md) at `http://127.0.0.1:8787`: six previews, bordered parameter sections, folder browsing/Save/Save As, comparisons, bit fields, curves and JSON copy/download. Unknown meanings are italicized; ISP equations remain approximate.
@@ -72,6 +115,10 @@ To replace rotation with a specific filter later, change the `0x4036C..0x40384` 
 ## Filters, menu text and icons
 
 Filter cycling at **`0x0398E4`** includes Normal `00` plus 26 entries at `0x7C504`: 27 selectable positions, with two duplicate parameter combinations (`01/26`, `20/24`). Build 08 identifies words 4..12 as nine color-strength bands ordered dark to bright; words 13..20 are shared Q4 adaptive gains and word 21 the histogram-mean divisor. Build 07 confirms raw saturation 16/48 look alike and 32 gives grayscale, and supports useful LUT palettes. Exact color equations/band knots, blue noise and ASIC edge response remain unresolved. **[FILTERS.md](FILTERS.md)** is the concise byte/effect/confidence reference; **[FILTERS_Plan.md](FILTERS_Plan.md)** holds evidence, feedback and plans. The printable run at `0x7C511` is part of the ID table, not ASCII icon art.
+
+Build-09 live view and saved photos confirm LUT + edge and grayscale + edge combinations, distinct A/B bank roles and T noise/weak-line suppression. Center/box/zero-bank results contradict a plain summed-RGB convolution model; physical order, scale and U/V meanings remain unresolved. [Feedback](FILTERS_Plan.md#hardware-feedback-build-09) includes bookmarks 09/9 and 09/14 and the larger noisy JPEGs (about 100 KB → 1.5 MB at 3M; owner now selected 1M). The filter editor now has signed/raw 5×5 bank grids, gate requests, tested presets and separate approximate bank inspection. Fixed-edge/bypass binary compilation remains rejected; this update changes no firmware binary.
+
+Original driver instruction tests confirm all five stages can be configured together. Selector 0 restores Normal, NULL kernel pointers restore Normal templates, and API `4ED54(22,0)` clears `B004[11]`. [Build 09](binaries/filters-09-convolution/README.md) uses only existing code/data slots; no new RAM bank, media edits or trailing storage.
 
 Menu/UI text includes `Play Audio` (`0x7D7E0`), `Play Video` (`0x7D924`), `Power Off` (`0x7E048`), `Record Audio` (`0x7E052`), `Record Photo` (`0x7E0E0`), `Record Video` (`0x7E2C8`) and `SD Update` (`0x7E493`). Photo options `10M`, `12M`, `20M` start at `0x7E11A`; video options `720P`, `1080P`, `2K` start at `0x7E2D5`. Several labels are referenced by app descriptors around `0x9EDC–0xA278`. They are NUL-terminated; longer replacements need layout and pointer analysis. The bitmap and localized-text resources are decoded below; they use different ID namespaces.
 

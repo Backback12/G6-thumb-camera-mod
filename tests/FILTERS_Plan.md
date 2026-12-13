@@ -1,6 +1,6 @@
 # Filter analysis and test plan
 
-Backend notes, original ID maps, hardware observations and experiment recipes. The concise reference is [FILTERS.md](FILTERS.md). Addresses are file offsets unless marked RAM/device. Earlier plans are history; current results are under [07/08 feedback](#hardware-feedback-builds-07-and-08), [remaining uncertainty](#remaining-uncertainty-and-priorities), and [bookmarks](#bookmarked-looks). Builds 01..08 now have owner observations.
+Backend notes, original ID maps, hardware observations and experiment recipes. The concise reference is [FILTERS.md](FILTERS.md). Addresses are file offsets unless marked RAM/device. Earlier plans are history; current results include [07/08 feedback](#hardware-feedback-builds-07-and-08), [09 feedback](#hardware-feedback-build-09), [remaining uncertainty](#remaining-uncertainty-and-priorities), and [bookmarks](#bookmarked-looks). Builds 01..09 have owner observations.
 
 **Camera:** 26 visible states, including normal, as observed by the owner. **Firmware:** reset ID `00` plus 26 IDs at `0x7C504`: **27 selectable positions**. Both directions at `0x398E4` include the last ID `2C`; no skip was found. IDs `01/26` select the same stages, and `20/24` have byte-identical 17-byte records: 25 distinct parameter combinations. This does not fully resolve the reported sequence. The mapping below assumes down-arrow follows the table forward; numbering near the end remains tentative. ID `2C` has **no separately observed camera state**.
 
@@ -353,6 +353,8 @@ All explicit bookmarks, "cool"/"WOW" looks and requested noise references are re
 | 06 / 11 | **Primary-color palette (explicit bookmark)** | Original 1E tail, words 0..3 = `[128,64,128,128]`; LUT stage remains baseline |
 | 07 / 5 | Blue posterized shadows (cool) | R/G identity LUT; B = four levels; fixed color words 0..3 all 128 |
 | 07 / 8 | **Warm cartoon palette (preferred bookmark)** | R/G four levels, B eight levels; fixed color words 0..3 all 128. Replaces the explicitly withdrawn 07/7 bookmark |
+| 09 / 9 | **Bold primary palette (explicit bookmark)** | Exact same 88-byte record as 06/11: original 1E tail, first words `[128,64,128,128]`; explicit edge bypass (`mode=0`, gate clear), baseline LUT/matrix/saturation |
+| 09 / 14 | **White-edge overlay / noisy original (cool look)** | Bank A all zero, B original perimeter/center -17; T/U/V `[0,4,15]`, fixed edge enabled; other stages baseline |
 
 The unusual broad color bands 01/5..7 also remain available as editor presets (indices 0..5 / 6..11 / 12..16 at 31, others 0). Build-08 shadow noise (3/5) and brightness-band effects (6..19) are retained as diagnostic references, without new bookmarks. Noise intensity depends on scene/sensor processing and is not reproduced merely by adding synthetic noise in the editor.
 
@@ -599,7 +601,7 @@ Smooth boundaries support a curve/knot interpretation, but do not prove linear i
 - Words 0/1/2: exact contrast pivot/gain and digital brightness transfer, word-1 equation/encoding and interactions. Word 3: hue/chroma domain, angular scale and encoding.
 - Both color-strength curves: exact per-pixel brightness domain, knot positions/interpolation, unity/scaling, interaction and stage order. The nine-control broad role is resolved; its precise equation is not.
 - Matrix/offset ASIC rounding, bias units and clipping/wrapping; blue-noise/large-looking pixel mechanism. No pixel-size control is identified.
-- Edge banks: signed pixel arithmetic, normalization, thresholds/mode controls and combination with color. CPU packing and Normal center substitution are decoded.
+- Edge banks: signed arithmetic, normalization/residual path, bank combination and screen-axis mapping. 09 establishes distinct roles, qualitative T noise/weak-line suppression and LUT/matrix/saturation coexistence; U/V equations and color-word-1 + edge remain unresolved.
 - ID-1F tone domain/scaling and hardware interpretation of high u16 bits; exact ISP stage order/precision.
 
 **LUT-only calibration is deprioritized.** Existing quantizers/swaps are useful; keep them available for filter creation. Future useful tests would isolate a few large word-1 changes with brightness compensation, compare the two saturation stages on the same fixed bars/ramp, or vary shadow strength below the noisy endpoint. No new firmware batch is needed for this documentation/folder-editor update. Do not spend another flash on fine LUT level/channel sweeps.
@@ -720,3 +722,130 @@ The sole observed direct call to 59478 is the sensor property handler at 17320 f
 Preservation checks: original prefix 0..A5FF matches except required timestamp; all other original code outside the allowlist, original LUT/tone loader and libraries, source assets, v0.1 binary and eight test images match. F1200..FFFFE remains FF. Root/test original backups match.
 
 Validation: **30 automated tests** (23 editor/model/file + seven compiler tests), plus **44 original-instruction checks**. The compiler suite executes the original allocator/free and ISP writers, with only external IRQ/flash-read/ROM-copy services substituted. It performs 75 forward/reverse/repeated selections, compares all uploaded LUT bytes, verifies free-list restoration and unrelated-allocation canaries, exercises allocation failure with eight fragmented blocks, out-of-range allocation rejection, cached-ID bypass, 24 cycle transitions, source-storage bounds and independent changed-byte allowlists. The flash-read hook deliberately clobbers volatile registers. Actual v0.2 reconstructs exactly from v0.1 media + unchanged JSON and a verified-original code image. No claim of hardware validation or proof of v0.1's reset cause.
+
+## Convolution and stage combinations (2026-11-29)
+
+**Earlier status:** custom builds 01..08 all restored the baseline edge path; no custom fixed-kernel hardware calibration was performed. The owner's original factory edge observations exist, but coefficient packing alone did not solve normalization, signed arithmetic or bank roles. The earlier deferral was not a claim that those equations were known.
+
+### Original-code evidence
+
+`59478` selects the 24/17/88-byte pointers and edge selector independently. It programs tone (special 1F only), RGB LUTs, color controls, saturation, matrix, then edge. This is **CPU configuration order**, not a recovered ISP pixel pipeline. Factory IDs 27..29 select both grayscale matrix 8177E and the fixed edge kernels; 2A..2C use the same edge controls with baseline matrix.
+
+The new original-driver test changes only ID06's selector/pointers, leaving every processing instruction intact: inversion LUT + grayscale matrix + zero saturation + original 88-byte controls + stock edge kernels. It executes the original writers and verifies all destination tables/registers coexist; all five profile mode fields are 1, and matrix/color/saturation/edge gate bits remain set. This confirms the **driver requests combinations**, not that arbitrary operations can be reordered or stacked without limit. There is one configuration per stage; both spatial banks may have different roles rather than being serial filters.
+
+| Verified in original instructions | Consequence / confidence |
+| --- | --- |
+| `59A10..59AF8`: selector 0 restores the Normal edge path and baseline mode | **High code:** selector 0 does not explicitly disable sharpening. Use a separate requested-bypass control. |
+| `4ED54(22,mode)` -> `4D39C`: modes 1/2 set B004[11], 0/3 clear it, preserving other bits | **High code:** stage gate request. Physical bypass is included in build 09, not assumed from an image model. |
+| `4E6AC`: first/second NULL pointers fall back to `7F6A4/7F688` | **High code:** NULL does not mean an empty kernel. Use a non-NULL pointer to the stored all-zero kernel. |
+| `4E6AC` -> `B104..B114`, `B118..B128`: 25 bytes per bank, low six bits, five fields/row | **High code:** fixed geometry/packing. Signed -32..31 is a plausible ASIC interpretation, not proved by the CPU's unsigned masks. |
+| `B100`: T[15:10], U[9:7], V[3:0]; [6:4] cleared; upper half preserved | **High code:** widths/masks and repeatable raw controls. Threshold, shift/divisor, mixer and enable interpretations remain **Unknown**. |
+| Stock nonzero selectors 1/2/3 use one shared A/B pair and T=0/20/40, U=4, V=15 | **High code:** source firmware has no per-selector custom kernel pointer table; a small dispatch change is needed to compare many kernels in one flash. |
+| Normal `4E2E0` has separate templates, center substitution and [6:4] control | **High code:** an untouched Normal frame is not a fixed-kernel identity/bypass control. |
+
+Ghidra's saved `filter_byte_stage` body is an empty return with register/SPR warnings. The evidence above comes from the original little-endian instruction words, saved assembly and execution checks, not that incomplete C output. Original instruction test: `node --test tests/tools/edge_probes.test.js`.
+
+### Build 09: one flash, 27 positions
+
+**[Binary and test guide](binaries/filters-09-convolution/README.md)** · [Exact probe generator](tools/edge_probes.js). [Hardware feedback is recorded below](#hardware-feedback-build-09). Normal is position 0; 26 unique IDs/edge selectors fill the original cycle capacity. The 27th short Down returns to Normal. The installed build was reported as probably connor-custom-v0.2; generation takes a timestamp newer than saved test/custom binaries and any explicit installed minimum.
+
+| Positions | Purpose / matched comparisons |
+| --- | --- |
+| 1..4 | Requested bypass, stock colored edges T=0/20/40; position 4 matches the previously unobserved 2C configuration |
+| 5/6, 7/8, 9/10 | Edge on/off with grayscale matrix, zero saturation, and word-1=64 primary-palette controls respectively |
+| 11/12 | Center-only +1/+16 in A, zero B; tests direct/residual gain or normalization without calling either identity |
+| 13 | Stock perimeter, center EF -> F0: signed sum -1 -> 0; compare 2 |
+| 2/14/15/19 | A-only / B-only / both / neither, with the fixed stage requested on; distinguishes bank roles from mere pointer fallback |
+| 16..18 | Embedded weighted box (sum 16), Sobel X, Sobel Y; blur/orientation/sign are test intentions |
+| 20 vs 2; 21/22 vs 24 | U=0/4; U=7/4 and V=0/15. The latter comparisons all use identical fixed identity LUT contents |
+| 23/24/25/26 | Identity versus four-level RGB LUT, each with matched requested edge bypass/on; prioritize these for stacking |
+
+Use stationary text, vertical/horizontal lines, colored objects and flat gray/dark regions. Note halos, orientation, clipping, flat-field brightness, noise and whether effects agree between live view/photos. Useful stability checks: several switches, photo/video mode changes, restart, and short videos at 2/16/26. The four-way LUT/edge comparison can show coexistence; appearance or JPEG palette counts alone do not uniquely reveal order because color transforms, exposure, clipping and JPEG/chroma processing intervene.
+
+### Build implementation and limits
+
+- `59A1C..59A93`: **96 instruction bytes + 24 NOP bytes**, replacing only the existing 120-byte nonzero-edge dispatch. It bounds-checks selectors 1..26, reads a descriptor, calls original 4E6AC, updates the original profile's edge mode and calls original 4ED54. Zero and out-of-range selectors use the original Normal restore at 59A94. Existing active-ISP, changed-ID and per-stage caches remain.
+- `8DF20..8E0BF`: 26 descriptors, **16 bytes each**: T/U/V/mode (u8), A pointer (LE u32), B pointer (LE u32), reserved u32. This reuses the special-1F tone source; 1F is excluded. Its original 512-byte boot copy still has the same size/location; the copied descriptor values are never selected as a tone curve.
+- `8164C..8175F`: six 25-byte kernel records, 17 zero saturation bytes and an 88-byte primary-palette record, with four-byte alignment. Original zero/stock fixed kernels 81614/81630 and grayscale matrix 8177E remain. Stored centers are used without Normal's automatic substitution.
+- `8E320` L0 becomes identity for matched controls; `8E520` L1 becomes 0/85/170/255 quantization. L2 identity, L3/L4, generated-table code, baseline tone and normal/adaptive templates remain. Existing five loaded + two generated LUT slots suffice. **No extra heap, main-RAM bank, WAV storage or new executable region.** All ten source media assets and icons remain byte-identical.
+- Only selected pointer/edge table entries, existing cycle/wrap values, the dispatch and these data ranges change, plus the full header timestamp. Boot/update code and F1200..FFFFE remain unchanged; exactly the final FF is removed. Source is the original backup, not v0.2 or a cumulative test image.
+
+Validation executes all 26 configurations across two cold-start fixtures and repeated forward/reverse sequences, verifies both packed banks/controls, other stages and uploaded LUT bytes, checks cached/inactive guards, invalid selectors, 81 cycle/reset transitions, independent byte allowlists and exact reconstruction of 01..08. Original flash-read, ROM-copy and IRQ services are substituted; ISP pixel equations and real video/mode/boot behavior are not emulated. The general firmware editor/compiler still rejects edge/tone export; this experiment does not silently change that support.
+
+**Remaining uncertainty after feedback:** ASIC signedness, scale/normalization, clipping/absolute-value/residual path, bank domains/combination, exact T/U/V equations, physical stage order, video and mode/restart stability. Live/saved agreement and qualitative T suppression are established below. The Normal-only [6:4] field, tone+edge combinations and every control/coeff boundary are outside this batch; no ordinary blur/sharpen equation is claimed.
+
+## Hardware feedback: build 09
+
+Source: owner observations for **1795928531 / filters-09-convolution**. Owner confirms live view and saved photos agree. Video and deliberate restart/mode-transition checks were not reported. These are rough room/scene judgments, not measured impulse/flat-field data. Original test recipe and firmware are unchanged.
+
+| Evidence | Updated confidence / interpretation |
+| --- | --- |
+| 1 regular; 6 grayscale only; 23 regular; 25 posterized without edges | **High observed:** explicit bypass removes fixed-edge behavior. It is distinct from selecting a zero kernel; 19 still retains faint primary colors. Normal sharpening is not quantitatively measured. |
+| 2 → 3 → 4, T=0/20/40 | **High observed:** noise removal, then weak-line suppression. **Medium:** weak-detail threshold interpretation, not a decoded equation/unit. Apparent white-area brightening is explained by less noise, not proved independent gain. |
+| 5/6 and 7/8 | **High observed:** grayscale matrix or zero saturation can coexist with edge. 7 is slightly brighter than matrix-gray 6; they are not necessarily the same grayscale equation. |
+| 9 vs 10 | 9 strongly reconfirms the primary-palette bookmark; exact 88-byte equality with 06/11 verified. 10 retains faint primary areas but kernel action on bands is unclear. **Unknown:** precise color/edge interaction. |
+| 11/12 and 16 | **High observed:** center-only and weighted-box records still give edge-like output, not identity or ordinary blur. This rules out the editor's old direct summed-RGB convolution as a complete camera model; implicit preprocessing, residual paths/domains or nonlinear combination remain candidates. |
+| 2 vs 14; 15 | **High observed:** swapping the same coefficients between banks changes the image substantially. B-only gives white edges/noise over a noisy original; both give a noisy original with no obvious edges. Banks cannot be treated as interchangeable/additive in a complete model. Their actual domains/combiner remain **Unknown**. |
+| 13 versus 2 | Center low-six-bit 47 → 48 creates more noise/softer edges. Sensitivity is established; signed zero-sum theory and clipping are not. |
+| 17/18 | **Medium:** direction-sensitive processing. Owner sees 17 favor horizontal lines and 18 favor vertical, reversing the simple grid-as-screen-rows prediction. Record packing is exact; hardware row/column meaning, sensor/display rotation and correlation/convolution axes are unresolved. |
+| 20 U=0, 21 U=7 | Strong noise/response changes, with faint edge/color at 7. **Unknown:** shift/divisor, mixer or other field semantics. No percentage/linear-gain claim. |
+| 22 V=0 vs 24 V=15 | No clear difference under the reported conditions. **Unknown:** bit roles; do not describe V=0 as bypass or V as a gain. |
+| 23/24/25/26 | **High observed:** posterization and spatial edges coexist. The owner's “LUT then kernel” interpretation fits the result and is the working preview order. **Medium hypothesis:** actual ASIC order; qualitative appearance alone does not isolate intervening transforms, clipping or JPEG effects. |
+
+### Original owner log, build 09
+
+```text
+0 - Regular
+1 - Looks identical to regular, no noticable change.
+2 - Edges work, colours are showing too. medium noise. mostly white but strong colors show.
+3 - Like #2 but no noise. Since theres no noise, the mostly white areas appear to be brighter.
+4 - Same as #3 but weaker lines are now gone. Makes it harder to see things because there are less lines.
+5 - Like #2 but grayscale.
+6 - Just grayscale, no kernel effects. Ah I see edge bypass.
+7 - Looks a tiny hair brighter than #6 in brightness. No edges still.
+8 - Like #5, very similar. Can't tell what the difference is with #5
+9 - Primary bold colours are popping. No edges. Very cool effect though, bookmark this one just for regular use.
+10 - I can barely see the color areas that are supposed to be popping in the color spectrum. I can't obviously tell any difference with the kernel on the bands.
+11 - Looks like #2, little bit less noise but still some noise.
+12 - Like #11 but edges became a little bit more obvious, and more noise. But edges were still dark like #11.
+13 - Lot of noise, edges are a little softer, but lots of noise. Still colour.
+14 - WHOA COOL ONE, NOT like #2. It looks like edges are white but it still applies a noisy version of the original image. Still some colour. Edges are white now on top of the original image. Noise is white.
+15 - Just looks like a regular image with lots of noise. No obvious edges.
+16 - Cannot tell the blur, but its still a kernel being applied. Looks like #2.
+17 - Some instances, horizontal lines show but when I rotate the line to be vertical, they slightly fade away.
+18 - Like #17, seeing the opposite effect. Horizontal lines fade and vertical lines are a little more prominent.
+19 - Whoa I still see something, just barely but its the most prominent colours, primary colours. The same colours slightly popping that I saw in #10, and maybe the ones that helped #9.
+20 - Super noisy. No kernel effect that I can see. Just really noisy.
+21 - Like #19 but I see a bit more colours. Can barely tell edges again. Hard to see, but mostly just colours and some faint edge lines.
+22 - Probably the most noisy I've seen, but edges work and colours are probably the best in thtis one too. LUT is hard to tell. With these kernels it seems to all be very bright, maybe >50% brightness till you see colours.
+23 - No kernel at all, colours look regular. Can't tell anything from this.
+24 - Kinda like 22, can't tell the difference.
+25 - Posterise effect, edge bypass. Looks proper.
+26 - Comparing with #25, it does look like the LUT was applied and then the kernel, because I can see the lines in the spectrum. Good news.
+```
+
+### JPEG file growth
+
+Owner reports roughly **100 KB unfiltered versus 1.5 MB with noisy, colorful presets**, with settings unchanged at default **3M**. Dense high-frequency/color noise is harder for JPEG to compress at a fixed encoder setting; this is the likely explanation, not evidence by itself of file corruption or changed quality. No paired JPEG headers/quantization tables were supplied, so exact encoder equivalence has not been measured.
+
+Source verification: definition `9434` names setting `18` “Image quality”; its RAM option pointer `020069A0` maps to file `97A0`. The six option labels are **1M/2M/3M/5M/8M/10M**; numeric lookup `7E564 + 4*(text ID - 1)` gives packed dimensions. `463E4..46410` reads setting 18 twice and stores the high/low halves as capture dimensions. This menu is a pixel-size choice, not demonstrated JPEG quantization control. Filter apply 59478 and build-09's patch allowlist do not alter these capture settings or an encoder routine.
+
+Owner has now selected **1M**; resulting file sizes are not reported yet. Fewer pixels should help, but noisy 1M files can still be much larger than smooth 1M files. Higher T (09/3–4) suppresses noise/weak detail and may reduce size; exact savings are scene-dependent. A dedicated lower-JPEG-quality setting or byte-size cap requires separately verified encoder work and a quality trade-off; no speculative encoder patch is added. If needed, compare SOF dimensions, sampling and DQT tables from matching original/filtered JPEG files offline; no device instrumentation is required for that check.
+
+### Kernel editor update after 09
+
+The editor now has two 5×5 grids, signed-display/raw-six-bit toggle, selected-tap masks/register/reference, tested templates, copy/swap and bulk entry. JSON stores canonical effective coefficients (for example -17 = 47 = 2F; original EF writes the same low six bits). Hardware observations appear beside all 26 presets; 09/9 and 09/14 are starred. Changes to raw records mark the displayed hardware observation as applying to the original recipe.
+
+Normal/baseline, explicit bypass and fixed edge requests are distinct. New optional `edgeBypass` defaults false for older JSON; bypass cannot coexist with fixed edge. Full/compact JSON preserves the request, and both firmware compilers explicitly reject unsupported bypass/fixed-edge export rather than silently restoring baseline. No production kernel compiler integration or new firmware is made in this UI update.
+
+Approved approximate preview: ordinary signed convolution of **A or B** for coefficient inspection, optional transposed sampling, divisor/bias, and explicitly labeled legacy A+B. The complete camera model is not claimed: T/U/V, residual color, bank mixing and noise are not simulated. The working order puts edge after LUT; users can inspect a different hypothetical order without changing firmware records. Camera/chart/image before/after pairs, reference choices, folder saving and open parameter sections remain.
+
+## Build 10 cartoon palettes and highlight control
+
+Build 09 gives two explanations to separate. The full-range posterization LUT maps each high channel to 255. The fixed edge stage also produced mostly white areas with identity or baseline LUTs, so the spatial path can contribute even when the LUT itself adds no white. Build 10 pairs edge bypass with bank A and B on the same palettes. Compare 3/10 for the palette range with edge bypass, 5/11 with stock A, and 7/12 with stock B. The cap changes all four output values while preserving the input bins. Positions 14/15 isolate color-record word 2 at 128 versus 80 and keep the LUT and kernel fixed. The T sweep at 4/5/6 targets noise and faint lines based on the owner's 09 observations.
+
+The duotone matrix repeats `[77,150,29]/256` in each row. With a shared input to the LUTs, values below 128 target deep blue and the remaining values target yellow. Positions 23/24 swap the channel curves for brick and cyan. The two-level independent RGB option can produce up to eight LUT tuples. The repeated rows aim to make the two-swatch recipes depend on brightness across the original colors. A different ISP stage order or downstream processing may alter the apparent colors or number of swatches.
+
+Bank A candidates use the factory perimeter or a centered 3×3 perimeter inside the 5×5 record. Both have a signed sum of −1 under the current coefficient interpretation. Bank B compares the factory record with its coefficients sign reversed, testing whether the white overlay seen in 09/14 can become dark ink. The dark polarity and thinner lines are goals for the hardware test.
+
+The build reuses the stock five flash-loaded LUT slots and build-09 edge dispatch. Its 24 descriptors extend the existing layout with RGB LUT slot indices in bytes 12–14. An in-place LUT selector checks the descriptor and its slot indices before branching to the stock upload code at `59B28`. It preserves the edge selector in `r2`. Each selected ID has its own descriptor. The original Normal fallback and L2 identity remain available. Instruction tests cycle in both directions and check uploaded RGB tables, stage registers, both edge banks, bypass, invalid-slot fallback and the changed-byte allowlist. Hardware appearance is pending. [Binary and position guide](binaries/filters-10-cartoon/README.md)

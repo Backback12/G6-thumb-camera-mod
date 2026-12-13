@@ -1,0 +1,17 @@
+[    4843ms] [LOG] %cPeachr%c  Nice, you found the console. Nothing in here but state, ads and regret.
+Real bug? "Report a bug" in the menu pays in Premium time.
+Scraping? The good stuff needs a real browser. Sorry, curl. color:#ff6a1a;font-weight:900;font-size:20px;font-family:Bricolage Grotesque,sans-serif color:#c9b8a8;font-size:12px;line-height:1.6 @ https://peachr.tv/static/app.be61f215ec.js:10
+[    5032ms] [ERROR] Failed to load resource: the server responded with a status of 400 () @ https://s.magsrv.com/v1/api.php:1
+[    5077ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://peachr.tv/ads/ad-banner.js?_=1795808887665:1
+[    6573ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/fansly/rockspot:1
+[    6575ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/onlyfans/secretmelons1:1
+[    6581ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/onlyfans/rockspot:1
+[    6682ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/fansly/secretmelons1:1
+[   52548ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/fansly/sofiiofficial:1
+[   52556ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/onlyfans/sofiiofficial:1
+[  152881ms] [ERROR] Access to image at 'https://preview.redd.it/m4020zqhtv3i1.gif?width=640&crop=smart&format=png8&s=9484c363bb25bf16c9b22757060e9aadca9d3fda' from origin 'https://peachr.tv' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. @ https://peachr.tv/:1
+[  152881ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://preview.redd.it/m4020zqhtv3i1.gif?width=640&crop=smart&format=png8&s=9484c363bb25bf16c9b22757060e9aadca9d3fda:1
+[  153522ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/onlyfans/louisarainx:1
+[  153527ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/fansly/louisarainx:1
+[  153531ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/onlyfans/maddiepearl786:1
+[  153532ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://img.coomer.st/icons/fansly/maddiepearl786:1

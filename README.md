@@ -2,6 +2,8 @@
 
 Create custom sounds/images on your G6 Thumb Camera
 
+The static [firmware editor](firmware-editor/README.md) previews/replaces media and icons, imports project folders/filter JSON, shows flash/RAM usage and exports timestamped firmware. Local preview: `node firmware-editor/serve.js`. Includes the filter editor as a subpage; no packages required.
+
 Processor is HX3302B, flash chip is P25Q80H.
 
 # Usage

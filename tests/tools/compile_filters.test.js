@@ -63,3 +63,6 @@ test('v0.1 executable appendage is rejected by the instruction-region policy',()
   const image=Buffer.from(original);image.writeUInt32LE(((0xF1200-0x5962C)/4)&0x3FFFFFF,0x5962C);
   assert.throws(()=>run(0x5962C,()=>{},{image}),/outside original application region/);
 });
+test('explicit edge bypass is rejected rather than silently exported as Normal edge',()=>fixture(({dir,source})=>{
+  const s=G6.defaults();s.edgeBypass=true;fs.writeFileSync(path.join(dir,'0.json'),JSON.stringify(s));assert.throws(()=>compile(source,dir),/bypass/);
+}));

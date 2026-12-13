@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G6 firmware editor</title>
+<style>
+  body { font: 14px system-ui,sans-serif; max-width: 1100px; margin: 16px auto; padding: 0 12px; }
+  h1 { font-size: 21px; } h2 { font-size: 17px; margin: 4px 0 12px; } h3 { font-size: 14px; }
+  button,input,select,textarea { font: inherit; } button,select { margin: 3px 2px; } input { max-width: 100%; }
+  section,details { border: 1px solid #aaa; padding: 12px; margin: 12px 0; min-width: 0; }
+  summary { cursor: pointer; } details[open]>summary { border-bottom: 1px solid #ccc; padding-bottom: 8px; }
+  .pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  .pair>div { border: 1px solid #ccc; padding: 8px; min-width: 0; } figure { margin: 0; }
+  .media-view { min-height: 245px; display: grid; place-items: center; background: #f5f5f5; }
+  .media-view img { max-width: 100%; max-height: 240px; object-fit: contain; } audio { width: 100%; }
+  canvas.icon { background: #ddd; image-rendering: pixelated; max-width: 100%; border: 1px solid #888; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; font-size: 12px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 100px; font: 12px monospace; }
+  small,.note { color: #444; } .error { color: #a11; } .warning { color: #754b00; }
+  #status { min-height: 20px; } #status,#project-status,#issues { white-space: pre-wrap; overflow-wrap: anywhere; }
+  select.list { width: 100%; min-height: 180px; } .allocation { display: flex; height: 22px; border: 1px solid #777; margin: 8px 0; }
+  .allocation span { min-width: 0; } .audio-bytes { background: #999; } .parameter-bytes { background: #ffbf70; } .lut-bytes { background: #91b8ed; } .free-bytes { background: #eee; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; } .legend span:before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 4px; border: 1px solid #888; background: var(--color); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; } th,td { text-align: left; border: 1px solid #bbb; padding: 5px; }
+  footer { margin: 20px 0; } @media(max-width:620px) { .pair { grid-template-columns: 1fr; } }
+</style>
+<h1>G6 firmware editor</h1>
+<p><a href="./filter-editor/" target="_blank" rel="noopener">Open filter editor in another tab</a> · <a href="./README.md">Notes</a></p>
+<p>Edits stay in this browser. Original firmware loads from this repository.</p>
+<section>
+  <h2>Project</h2>
+  <label>Name <input id="project-name" value="custom_v0.1" maxlength="80"></label>
+  <button id="open-project" disabled>Load project folder</button><button id="reset-project" disabled>New project</button>
+  <input id="folder-input" type="file" webkitdirectory multiple hidden aria-label="Project folder">
+  <p id="project-status">Loading original firmware…</p>
+  <details><summary>Backup / installed timestamp</summary>
+    <p><label>Original backup <input id="backup" type="file" accept=".bin"></label></p>
+    <p class="note">Only the verified factory backup is accepted as a base. Project folders supply replacement files and filter JSON, not an executable base.</p>
+    <label>Installed Unix timestamp (optional) <input id="minimum-time" type="number" min="0" max="2147483647" step="1" value="0"></label>
+    <p class="note">Loading a project also reads its binary timestamp. Export uses the current Unix time and must be newer than this value.</p>
+  </details>
+</section>
+<section>
+  <h2>Images</h2>
+  <label>Image <select id="asset" aria-label="Image asset"></select></label>
+  <div class="pair">
+    <div><h3>Original</h3><div id="original-media" class="media-view"></div><pre id="original-info"></pre></div>
+    <div><h3>Custom</h3><div id="custom-media" class="media-view"></div><pre id="custom-info"></pre>
+      <label>Replace <input id="media-import" type="file" disabled></label><button id="media-reset" disabled>Restore original</button>
+      <p id="media-error" class="error" role="alert"></p>
+    </div>
+  </div>
+  <p class="note">Imports strip metadata without changing compressed scan data. No resizing or recompression.</p>
+  <details><summary>Required JPEG format</summary>
+    <p>JPG: exact original dimensions, baseline 8-bit YCbCr, 4:2:0, progressive OFF, CMYK OFF, arithmetic coding OFF. Huffman Optimize ON is supported. The JPEG cannot reveal which DCT method the encoder used; use Integer when exporting.</p>
+  </details>
+</section>
+<section>
+  <h2>Sounds</h2>
+  <label>Sound <select id="sound-asset" aria-label="Sound asset"></select></label>
+  <div class="pair">
+    <div><h3>Original</h3><div id="original-sound"></div><pre id="original-sound-info"></pre></div>
+    <div><h3>Custom</h3><div id="custom-sound"></div><pre id="custom-sound-info"></pre>
+      <label>Replace <input id="sound-import" type="file" accept=".wav,audio/wav" disabled></label><button id="sound-reset" disabled>Restore original</button>
+      <p id="sound-error" class="error" role="alert"></p>
+    </div>
+  </div>
+  <p class="note">WAV: mono 16-bit PCM, original sample rate, at least one sample. Imports strip metadata and retain every sample; no trimming. Shorter files are allowed. The remaining capacity after 00001291.wav's declared RIFF end is available for filter data.</p>
+</section>
+<section>
+  <h2>Icons</h2>
+  <label>Icon <select id="icon" aria-label="Firmware icon"></select></label>
+  <p id="icon-info"></p>
+  <div class="pair">
+    <div><h3>Original</h3><canvas class="icon" id="original-icon"></canvas><p><button id="original-icon-save" disabled>Download PNG</button></p></div>
+    <div><h3>Custom</h3><canvas class="icon" id="custom-icon"></canvas><p>
+      <label>Replace PNG <input id="icon-import" type="file" accept="image/png,.png" disabled></label>
+      <button id="icon-reset" disabled>Restore original</button><button id="custom-icon-save" disabled>Download PNG</button></p>
+      <p id="icon-result"></p><p id="icon-error" class="error" role="alert"></p>
+    </div>
+  </div>
+  <p class="note">Exact dimensions required. Pixels map to the existing RGB565 + 5-bit opacity palette; transparent pixels use index FE. The shared palette stays unchanged. Exported PNGs contain only the mapped pixels.</p>
+</section>
+<section>
+  <h2>Filter cycle</h2>
+  <div class="pair">
+    <div><h3>Original: Normal + 26</h3><select id="original-filters" class="list" size="8" aria-label="Original filters"></select></div>
+    <div><h3 id="custom-filter-title">Custom: Normal only</h3><select id="filters" class="list" size="8" aria-label="Custom filters"></select>
+      <button id="filter-up" disabled>Move up</button><button id="filter-down" disabled>Move down</button><button id="filter-remove" disabled>Remove</button>
+    </div>
+  </div>
+  <p><label>Add JSON files <input id="filter-import" type="file" accept=".json,application/json" multiple disabled></label>
+    <button id="filters-copy" disabled>Copy all JSON</button></p>
+  <details id="filter-json-panel"><summary>Import / view filter JSON</summary>
+    <p class="note">Accepts a full or compact filter, an array of filters, or exported {filters:[{file,state}]} JSON. JSON is data, never executed. Loading files appends in filename order; project.json preserves project order. Select a custom filter to print its config here.</p>
+    <textarea id="filter-json" aria-label="Filter JSON" spellcheck="false" placeholder="Paste filter JSON here"></textarea>
+    <button id="filter-paste" disabled>Add pasted JSON</button><button id="filter-print" disabled>Print all filters</button>
+  </details>
+  <p class="note">Normal is always position 0. Existing cycle capacity: 26 custom effects. Larger imports stay visible but cannot be exported. Tone/edge JSON can be inspected in the filter editor; this compiler does not export those stages.</p>
+</section>
+<section>
+  <h2>Space allocation</h2>
+  <p>Extra filter data uses <b>00001291.wav</b>'s existing slot, after its declared RIFF end. It does not extend the WAV playback or the firmware file.</p>
+  <div id="allocation" class="allocation" role="img" aria-label="WAV slot allocation"></div>
+  <div class="legend"><span style="--color:#999">WAV</span><span style="--color:#ffbf70">Parameter records</span><span style="--color:#91b8ed">RGB LUTs</span><span style="--color:#eee">Unused / alignment</span></div>
+  <pre id="space-info"></pre>
+  <label>Current custom 00001291.wav <audio id="storage-audio" controls preload="metadata"></audio></label>
+  <p class="warning">Custom LUT loading uses an additional temporary heap block. Video and other RAM-heavy modes may leave less memory available. The 2 MiB RAM address range is not a measurement of free RAM; fragmentation and allocator overhead are unknown. Allocation failure falls back to the original LUT path.</p>
+  <details><summary>Filter storage by position</summary><table><thead><tr><th>Position / filter</th><th>Parameter records</th><th>RGB LUTs</th></tr></thead><tbody id="filter-storage"></tbody></table></details>
+  <details><summary>All media slots</summary><table><thead><tr><th>Asset</th><th>Current bytes</th><th>Capacity</th><th>Unused</th></tr></thead><tbody id="slots"></tbody></table></details>
+</section>
+<section>
+  <h2>Export</h2>
+  <p id="export-time"></p>
+  <div id="issues" role="alert"></div>
+  <p><button id="save-bin" disabled>Save .bin</button><button id="save-folder" disabled>Save project folder + .bin</button><button id="save-zip" disabled>Download project ZIP + .bin</button></p>
+  <p class="note">Output: hx330x_sdk.bin, 1,048,575 bytes, current 32-bit Unix timestamp at 0x14; exactly the final FF byte is removed. Choose the mounted camera card in Save .bin to write there. Folder export creates a new timestamp_name folder. Nothing flashes automatically.</p>
+  <p class="note">Writable file/folder pickers require a compatible browser (Chrome/Edge) and HTTPS or localhost. Other browsers can load folders and download .bin/ZIP files.</p>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+<script src="./filter-editor/model.js"></script><script src="./core.js"></script><script src="./app.js"></script>
+</html>
