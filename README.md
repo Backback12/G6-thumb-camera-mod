@@ -23,3 +23,12 @@ Ensure custom sizes are less than the original file sizes
 * Optimize: `ON`
 * Subsampling: `4:2:0`
 * DCT method: `Integer`
+
+
+# Past Findings
+Reddit - u/lucygq: https://www.reddit.com/r/toycameras/comments/1quqesl/g6_thumb_camera_firmware_dump/
+
+Github - CompTlg: https://github.com/CompTlg/G6ThumbCameraFirmware
+
+
+https://daily.steinslab.io/ja/consumer/2026-11-05-hackaday-doom-on-toy-camera-hx3302b-firmware-hack/
