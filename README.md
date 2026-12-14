@@ -1,8 +1,11 @@
 # G6-thumb-camera-mod
 
-Create custom sounds/images on your G6 Thumb Camera
+Create custom sounds/images on your G6 Thumb Camera.
+This repo can generate custom firmware to be uploaded to your G6 Thumb Camera.
 
-Processor is HX3302B, flash chip is P25Q80H.
+Use at your own risk. Flashing custom firmware has risks of damaging your camera. I’m not responsible for data loss, or a camera that stops working as a result of using this project.
+
+<!--Processor is HX3302B, flash chip is P25Q80H.-->
 
 
 # Compatibility
@@ -17,7 +20,7 @@ There is a model sold as "G6 Thumb Camera" that has square buttons and a non-pro
 
 # Usage
 **NOTE:**
-The camera detects firmware updates using a UNIX timestamp. This program updates the UNIX timestamp each time it generates a binary file. Meaning if you'd like to upload a previous binary, you'll have to recompile it to a timestamp newer than the one currently on the camera.
+The camera only accepts firmware updates that indicate a newer UNIX timestamp than what it currently has. This program updates the UNIX timestamp to the current datetime every time it generates a binary file. 
 
 ## Step 1/3: Generate Custom Files
 
@@ -38,9 +41,9 @@ The table gives each slot's maximum size. JPGs should(?) match the listed dimens
 | `00001428.wav` | Finished writing firmware | 61,442 | 16,000 Hz |
 | `00001548.wav` | Menu click | 1,882 | 16,000 Hz |
 | `./filters`    | Custom filters | - | To be added soon... |
-Custom filter support is planned for a future release.
 
-Put the files you want to replace directly in a project folder with the exact same filenames. 
+
+Put your custom files you want to replace directly in a project folder with the exact same filenames. 
 <!-- filter documentation to be added later
 Put JSON presets in `filters/`. These use the analysis branch compiler and require Node.js. An optional `project.json` with a `filters` list sets the order. Otherwise presets compile alphabetically. The compiler supports up to seven custom presets with matrix, saturation, color and RGB LUT settings. LUT presets require unused space after a shortened `00001291.wav`. Use the terminal prompt to skip a preset that exceeds the available space or requests an unsupported stage.
 -->
