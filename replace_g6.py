@@ -1,61 +1,19 @@
 #!/usr/bin/env python3
-"""Replace known G6 camera JPG/WAV assets without shifting firmware offsets."""
+"""Legacy media compiler. Use compile.py for new projects."""
 from pathlib import Path
 import io
 import struct
 import wave
+import argparse
+import hashlib
+import time
+import re
+from datetime import datetime, timezone
 
-ROOT = Path(__file__).resolve().parent
-SOURCE = ROOT / "backup1.bin"       # Original unmodified firmware
+from compile import OFFSETS, ROOT, SOURCE, SOURCE_HASH, clean_jpg, original_length
+
 CUSTOM = ROOT / "custom"
 OUTPUT = ROOT / "custom.bin"
-
-# Foremost audit: filename -> byte offset in firmware
-OFFSETS = {
-    "00001552.jpg": 794626,
-    "00001565.jpg": 801743,
-    "00001580.jpg": 809196,
-    "00001595.jpg": 816693,
-    "00001609.jpg": 824308,
-    "00000989.wav": 506556,
-    "00001264.wav": 647280,
-    "00001291.wav": 661198,
-    "00001428.wav": 731302,
-    "00001548.wav": 792744,
-}
-
-
-def clean_jpg(data):
-    """Remove EXIF (APP1) and comment (COM) segments without re-encoding pixels."""
-    if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
-        raise ValueError("not a complete JPEG")
-    result = bytearray(data[:2])
-    pos = 2
-    while pos < len(data):
-        if data[pos] != 0xff:
-            raise ValueError("invalid JPEG marker")
-        start = pos
-        while pos < len(data) and data[pos] == 0xff:
-            pos += 1
-        marker = data[pos]
-        pos += 1
-        if marker == 0xda:  # SOS: remaining bytes are compressed image data
-            result += data[start:]
-            return bytes(result)
-        if marker == 0xd9:
-            result += data[start:pos]
-            return bytes(result)
-        if marker in (0x01, *range(0xd0, 0xd8)):
-            result += data[start:pos]
-            continue
-        seglen = int.from_bytes(data[pos:pos + 2], "big")
-        if seglen < 2 or pos + seglen > len(data):
-            raise ValueError("invalid JPEG segment")
-        if marker not in (0xe1, 0xfe):
-            result += data[start:pos + seglen]
-        pos += seglen
-    raise ValueError("JPEG has no image scan")
-
 
 def clean_wav(data, original, capacity):
     """Strip non-PCM chunks, and frame-aligned crop if required."""
@@ -80,24 +38,33 @@ def clean_wav(data, original, capacity):
     return out.getvalue()
 
 
-def original_length(firmware, name, offset):
-    if name.endswith(".wav"):
-        if firmware[offset:offset + 4] != b"RIFF":
-            raise ValueError("original WAV header not found")
-        return struct.unpack_from("<I", firmware, offset + 4)[0] + 8
-    if firmware[offset:offset + 2] != b"\xff\xd8":
-        raise ValueError("original JPEG header not found")
-    end = firmware.find(b"\xff\xd9", offset)
-    if end < 0:
-        raise ValueError("original JPEG end not found")
-    return end + 2 - offset
-
-
 def main():
-    firmware = bytearray(SOURCE.read_bytes())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project', type=Path, help='Project folder containing replacement WAV and JPG files')
+    parser.add_argument('--timestamp', type=int)
+    parser.add_argument('--min-timestamp', type=int, default=0)
+    args = parser.parse_args()
+    if not args.project and not any((CUSTOM / name).is_file() for name in OFFSETS):
+        parser.error('Use --project custom/<project-folder> for the project layout')
+    project = args.project.resolve() if args.project else CUSTOM
+    output = project / 'hx330x_sdk.bin' if args.project else OUTPUT
+    original_image = SOURCE.read_bytes()
+    firmware = bytearray(original_image)
+    if hashlib.sha256(firmware).hexdigest() != SOURCE_HASH:
+        raise ValueError('Source backup differs from the verified original')
+    latest = max(struct.unpack_from('<I', firmware, 0x14)[0], args.min_timestamp)
+    for folder in (ROOT / 'tests' / 'binaries', ROOT / 'custom'):
+        for binary in folder.rglob('hx330x_sdk.bin'):
+            with binary.open('rb') as stream:
+                stream.seek(0x14)
+                latest = max(latest, struct.unpack('<I', stream.read(4))[0])
+    timestamp = args.timestamp if args.timestamp is not None else max(int(time.time()), latest + 1)
+    if not latest < timestamp <= 0x7fffffff:
+        raise ValueError('Timestamp must exceed all existing builds and the minimum')
     count = 0
+    assets = []
     for name, offset in OFFSETS.items():
-        path = CUSTOM / name
+        path = project / name
         if not path.is_file():
             continue
         print(f"{name}:")
@@ -110,31 +77,36 @@ def main():
             else:
                 data = clean_wav(data, original, capacity)
             if len(data) > capacity:
-                print(f"  ERROR: {len(data)} bytes > {capacity} bytes; skipped")
-                continue
+                raise ValueError(f'{len(data)} bytes > {capacity} bytes')
             # Do not move neighboring assets; preserve unused original bytes.
             firmware[offset:offset + len(data)] = data
             print(f"  OK: {len(data)}/{capacity} bytes" + (" (original tail retained)" if len(data) < capacity else ""))
             count += 1
+            assets.append(name)
         except (ValueError, EOFError, wave.Error) as err:
-            print(f"  ERROR: {err}; skipped")
+            raise ValueError(f'{name}: {err}') from err
 
-    # Set firmware version at offset 0x14
-    current = firmware[0x14]
-    print(f"Current firmware version byte: 0x{current:02X}")
-
-    value = input("New version (hex, e.g. 2B; Enter to skip): ").strip()
-
-    if value:
-        new_version = int(value.removeprefix("0x"), 16)
-        if not 0 <= new_version <= 0xFF:
-            raise ValueError("Version must be between 00 and FF")
-
-        firmware[0x14] = new_version
-        print(f"Firmware version: 0x{current:02X} -> 0x{new_version:02X}")
-    
-    OUTPUT.write_bytes(firmware)
-    print(f"Saved {OUTPUT.name}: {count} replacement(s), {len(firmware)} bytes")
+    # Experimental filter stage is disabled for the legacy command.
+    # if (project / 'filters').is_dir():
+    #     from compile import apply_filters
+    #     firmware = bytearray(apply_filters(project / 'filters', firmware, [], []))
+    if firmware[:0xA600] != original_image[:0xA600]:
+        raise ValueError('Boot/SD-update prefix was modified; refusing export')
+    if firmware[0xF1200:] != original_image[0xF1200:]:
+        raise ValueError('Trailing FF storage was modified; refusing export')
+    struct.pack_into('<I', firmware, 0x14, timestamp)
+    if len(firmware) != 0x100000 or firmware[-1] != 0xff:
+        raise ValueError('Unexpected image size/tail')
+    output.write_bytes(firmware[:-1])
+    if args.project:
+        built = datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
+        title = re.sub(r'^\d+[-_]', '', project.name)
+        lines = ['# ' + title, '', f'Built UTC: {built}. Unix timestamp: **{timestamp}**.', '',
+                 'Source: original backup1.bin. Output: hx330x_sdk.bin (1,048,575 bytes); full LE32 timestamp at 0x14 and exactly one final FF removed.', '',
+                 'Media replacements: ' + (', '.join(assets) or 'none') + '.', '',
+                 'SHA-256: `' + hashlib.sha256(firmware[:-1]).hexdigest() + '`.', '']
+        (project / 'README.md').write_text('\n'.join(lines), encoding='utf8')
+    print(f'Saved {output}: {count} media replacements, Unix {timestamp}')
 
 
 if __name__ == "__main__":
