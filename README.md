@@ -73,10 +73,11 @@ Next time you start your camera, you should have the updated custom firmware.
 # Findings Credit
 Huge credit to these people for finding that binary file uploads are possible, and for obtaining the original firmware flashed on the flash chip.
 
-Original firmware dump: Github - CompTlg 
+G6 firmware dump: Github - CompTlg 
 https://github.com/CompTlg/G6ThumbCameraFirmware
 
-Uploading technique: Reddit - u/lucygq
+G6 Uploading technique: Reddit - u/lucygq
 https://www.reddit.com/r/toycameras/comments/1quqesl/g6_thumb_camera_firmware_dump/
 
-https://daily.steinslab.io/ja/consumer/2026-11-05-hackaday-doom-on-toy-camera-hx3302b-firmware-hack/
+Same chip and flash reverse engineered, similar firmware update process: Github - andrewspode
+https://github.com/andrewspode/hx3302b-x9s-camera
