@@ -101,13 +101,19 @@ def original_length(firmware, name, offset):
     return end + 2 - offset
 
 
+def media_path(project, name):
+    folder = 'audio' if name.endswith('.wav') else 'images'
+    organized = project / folder / name
+    return organized if organized.is_file() else project / name
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', type=Path, help='Project folder containing media and filters/')
     parser.add_argument('--timestamp', type=int)
     parser.add_argument('--min-timestamp', type=int, default=0)
     args = parser.parse_args()
-    if not args.project and not any((CUSTOM / name).is_file() for name in OFFSETS):
+    if not args.project and not any(media_path(CUSTOM, name).is_file() for name in OFFSETS):
         parser.error('Use --project custom/<project-folder> for the project layout')
     project = args.project.resolve() if args.project else CUSTOM
     output = project / 'hx330x_sdk.bin' if args.project else OUTPUT
@@ -127,7 +133,7 @@ def main():
     count = 0
     assets = []
     for name, offset in OFFSETS.items():
-        path = project / name
+        path = media_path(project, name)
         if not path.is_file():
             continue
         print(f"{name}:")
