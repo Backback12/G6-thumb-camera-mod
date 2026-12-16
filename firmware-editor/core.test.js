@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const C=require('./core'),G6=require('./filter-editor/model'),{run}=require('../tests/tools/verify_isp');
+const C=require('./core'),G6=require('../filter_editor/app.js').model,{run}=require('../tests/tools/verify_isp');
 const original=fs.readFileSync(path.join(__dirname,'../original_firmware_extracted/backup1.bin')),timestamp=1796000000;
 function tinyWav(){const wav=Buffer.from(original.subarray(C.wavSlot.offset,C.wavSlot.offset+44+128));wav.writeUInt32LE(164,4);wav.writeUInt32LE(128,40);return wav;}
 function configs(n){return Array.from({length:n},(_,i)=>{const state=G6.defaults();state.name=`Probe ${i}`;state.enabled.lut=true;state.enabled.matrix=state.enabled.saturation=state.enabled.color=i%2===0;state.saturation.fill((i+16)&255);state.lut=state.lut.map((a,c)=>a.map(v=>(v+i*37+c*13)&255));return {file:`probe-${i}.json`,state};});}

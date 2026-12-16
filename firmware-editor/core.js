@@ -1,7 +1,7 @@
 // Browser/Node firmware compiler. No dependencies, media re-encoding or tail storage.
 'use strict';
 (function(root){
-  const G6=typeof module==='object'&&module.exports?require('./filter-editor/model'):root.G6;
+  const G6=typeof module==='object'&&module.exports?require('../filter_editor/app.js').model:root.G6;
   const SIZE=0x100000,SHA256='278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6babd15d194a41e286184';
   const assets=[
     ['00001552.jpg',794626,7117,320,179],['00001565.jpg',801743,7453,320,240],

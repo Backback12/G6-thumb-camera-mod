@@ -64,7 +64,7 @@ Next time you start your camera, you should have the updated custom firmware.
 
 The [test catalog](tests/binaries/README.md) lists reproducible firmware probes. [Filter findings](tests/FILTERS.md) and [hardware observations](tests/FILTERS_Plan.md) describe the evidence behind the filter controls.
 
-The [firmware editor](firmware-editor/README.md) can preview and export profiles, and its filter subpage includes the experimental presets. Run `node firmware-editor/serve.js` for a local preview.
+Open [filter_editor/index.html](filter_editor/index.html) directly in Chrome to tune and export filter presets. The separate [firmware editor](firmware-editor/README.md) can preview and export profiles. Run `node firmware-editor/serve.js` for a local preview of the firmware editor.
 
 # My notes
 ### My jpg settings while exporting from G.I.M.P.

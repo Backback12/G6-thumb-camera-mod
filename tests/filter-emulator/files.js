@@ -1,1 +1,1 @@
-module.exports=require('../../firmware-editor/filter-editor/files.js');
+module.exports=require('../../filter_editor/app.js').files;

@@ -1,18 +1,18 @@
 # Filter editor
 
-The UI is also available as the static [firmware-editor/filter-editor](../../firmware-editor/filter-editor/) subpage. The server and Node imports remain compatible. Static catalogs refresh with `node tests/tools/export_filter_catalog.js`.
+Open [filter_editor/index.html](../../filter_editor/index.html) directly in Chrome. Keep `app.js` beside it. The two files contain the editor, presets and references. The editor runs locally without Node or a server.
 
-From the repository root:
+For optional localhost testing, run this command from the repository root and open `http://127.0.0.1:8787`.
 
 ```powershell
 node tests/filter-emulator/server.js
 ```
 
-Open **http://127.0.0.1:8787**. No npm install, packages or build step. Pass another port as the final argument if needed. Ctrl+C stops the server.
+Pass another port as the final argument if needed. After changing research presets or references, run `node tests/tools/export_filter_catalog.js` to refresh the catalog embedded in `app.js`.
 
 **Folder workflow.** Open `firmware_profiles/<profile>/filters`, select a JSON filename, and use Find or the list's arrow keys to switch quickly. Refresh picks up external changes. The list includes JSON files directly inside that folder. Save updates the selected file. Save As creates a separate file and refuses existing names. A modified-file marker shows unsaved edits. Switching away prompts before discarding, and Save checks for external edits before writing.
 
-Direct folder saves use the browser's [File System Access API](https://developer.chrome.com/docs/capabilities/web-apis/file-system-access), available in supported desktop Chromium browsers such as Chrome/Edge on localhost. The browser asks for folder access. Without that API, folder loading is read only and Save JSON still downloads a file. Folder selection is session-only; reopen it after reloading. Restart an already-running Node server after updating these files so it serves `files.js`.
+Direct folder saves rely on browser support and permission. Choose **Open folder** again if the editor reports that write access is unavailable. It will browse the folder in read-only mode, and **Save JSON** will download the current preset. Reopen the folder after reloading the page. [Chrome File System Access API](https://developer.chrome.com/docs/capabilities/web-apis/file-system-access)
 
 - Three simultaneous before/after pairs: camera, built-in RGB bars/ramps, and an uploaded image. All six previews stay visible while parameters scroll. Image/chart changes leave the camera running; Stop or leaving the page releases it. Frames stay in the browser.
 - Bordered parameter sections and selected table indices survive preset/import/folder-file changes. Expand a stage and enable its checkbox; one configuration updates all three pairs. Italic labels mark unresolved meanings/models.

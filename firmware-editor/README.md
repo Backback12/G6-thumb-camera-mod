@@ -1,6 +1,6 @@
 # G6 firmware editor
 
-Static HTML/JS, no packages or build step. Publish the repository root and open `/firmware-editor/`. It loads `../original_firmware_extracted/backup1.bin` automatically and verifies SHA-256. The [filter editor](filter-editor/) opens separately. [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+Static HTML/JS, no packages or build step. Publish the repository root and open `/firmware-editor/`. It loads `../original_firmware_extracted/backup1.bin` automatically and verifies SHA-256. The [standalone filter editor](../filter_editor/index.html) opens separately. [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
 
 For local preview: `node firmware-editor/serve.js`, then open `http://127.0.0.1:8790/firmware-editor/`. Use HTTPS/localhost rather than opening HTML directly.
 
@@ -18,4 +18,4 @@ Every export uses the current UTC Unix timestamp at `0x14`, refuses timestamps a
 
 Verification: `node --test firmware-editor/core.test.js tests/tools/compile_filters.test.js tests/filter-emulator/model.test.js tests/filter-emulator/files.test.js`. Includes real original allocator/free and ISP instruction execution, all 26 selections/wrap directions, exhausted/out-of-range heap, media preservation, icon bounds and protected regions. This is not a hardware emulator.
 
-The UI/model now live in `filter-editor/`; the old analysis server and Node imports remain compatible. After changing research recipes/icon labels, run `node tests/tools/export_filter_catalog.js` to refresh static preset/reference JSON.
+The editor shares the filter model in `filter_editor/app.js`. After changing research recipes or icon labels, run `node tests/tools/export_filter_catalog.js` to refresh the embedded filter catalog and firmware editor icon labels.
