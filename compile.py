@@ -6,16 +6,17 @@ import io
 import json
 from pathlib import Path
 import struct
-import subprocess
 import sys
 import tempfile
 import time
 import wave
 
+from tools.g6_filters import compile_filters, read_filter
+from tools.g6_icons import icon_bank, read_icon
+
 ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT / 'backup1.bin'
 SOURCE_HASH = '278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6babd15d194a41e286184'
-FILTER_COMPILER = ROOT / 'tests/tools/compile_filters.js'
 
 # Foremost audit: filename -> byte offset in the original firmware.
 OFFSETS = {
@@ -169,15 +170,29 @@ def jpeg_dimensions(data):
 
 
 def apply_media(project, original, firmware, applied, skipped):
-    for path in sorted(project.iterdir(), key=lambda path: path.name.casefold()):
-        if path.suffix.lower() not in ('.wav', '.jpg', '.jpeg'):
-            continue
-        print(f'Attempting {path.name}', flush=True)
+    wav_gaps = []
+    directory = struct.unpack_from('<I', original, 0x18)[0] << 9
+    wav_entries = dict(struct.iter_unpack('<II', original[directory:directory + 4 * 8]))
+    audio_suffixes = ('.wav',)
+    image_suffixes = ('.jpg', '.jpeg')
+    paths = []
+    for folder, suffixes in [('audio', audio_suffixes), ('images', image_suffixes), ('', audio_suffixes + image_suffixes)]:
+        source = project / folder
+        if source.exists():
+            if not source.is_dir():
+                raise ValueError(f'{folder} must be a directory')
+            paths.extend(sorted((path for path in source.iterdir() if path.suffix.lower() in suffixes),
+                                key=lambda path: path.name.casefold()))
+
+    replaced = set()
+    for path in paths:
+        label = path.relative_to(project).as_posix()
+        print(f'Attempting {label}', flush=True)
         name = path.name.lower()
         try:
             if name not in OFFSETS:
                 raise ValueError('filename does not match a supported firmware asset')
-            if any(name == item.lower() for item in applied):
+            if name in replaced:
                 raise ValueError('the firmware slot already has a replacement in this build')
             offset = OFFSETS[name]
             capacity = original_length(original, name, offset)
@@ -199,11 +214,51 @@ def apply_media(project, original, firmware, applied, skipped):
             if len(data) > capacity:
                 raise ValueError(f'JPEG is too large after stripping metadata ({len(data):,} bytes / {capacity:,} bytes max)')
         except (OSError, ValueError, EOFError, wave.Error, struct.error, IndexError) as error:
-            reject(path.name, error, skipped)
+            reject(label, error, skipped)
             continue
         firmware[offset:offset + len(data)] = data
-        applied.append(path.name)
-        print(f'  ACCEPTED {path.name} ({len(data):,}/{capacity:,} bytes, {details})', flush=True)
+        if name.endswith('.wav') and len(data) < capacity:
+            # The four directory-backed WAVs have explicit original extents.
+            # Keep the full prepared RIFF and allocate only inside that extent.
+            if wav_entries.get(offset - directory) == capacity:
+                wav_gaps.append((name, offset + len(data), offset + capacity))
+        replaced.add(name)
+        applied.append(label)
+        print(f'  ACCEPTED {label} ({len(data):,}/{capacity:,} bytes, {details})', flush=True)
+    # Prefer the same donor used in v0.2 before using other directory WAVs.
+    return sorted(wav_gaps, key=lambda gap: gap[0] != '00001291.wav')
+
+
+def apply_icons(directory, original, firmware, applied, skipped):
+    if not directory.exists():
+        return
+    if not directory.is_dir():
+        reject('icons', 'expected a directory', skipped)
+        return
+
+    slots, colors = icon_bank(original)
+    by_name = {str(index): slot for index, slot in enumerate(slots)}
+    seen = set()
+    for path in sorted(directory.iterdir(), key=lambda path: path.name.casefold()):
+        if path.is_dir():
+            continue
+        label = f'icons/{path.name}'
+        print(f'Attempting {label}', flush=True)
+        try:
+            if path.suffix.lower() != '.png' or path.stem not in by_name:
+                raise ValueError(f'expected an icon filename from 0.png to {len(slots) - 1}.png')
+            if path.stem in seen:
+                raise ValueError('duplicate icon ID')
+            width, height, offset = by_name[path.stem]
+            end = offset + width * height
+            pixels, mapped = read_icon(path, (width, height), colors, original[offset:end])
+        except (OSError, ValueError) as error:
+            reject(label, error, skipped)
+            continue
+        firmware[offset:end] = pixels
+        seen.add(path.stem)
+        applied.append(label)
+        print(f'  ACCEPTED {label} ({width}×{height} pixels, {mapped} mapped to the shared palette)', flush=True)
 
 
 def filter_names(directory, skipped):
@@ -230,7 +285,7 @@ def filter_names(directory, skipped):
     return order
 
 
-def apply_filters(directory, firmware, applied, skipped):
+def apply_filters(directory, firmware, wav_gaps, applied, skipped):
     if not directory.exists():
         return firmware
     if not directory.is_dir():
@@ -239,41 +294,28 @@ def apply_filters(directory, firmware, applied, skipped):
     names = filter_names(directory, skipped)
     if not names:
         return firmware
-    print('Compiling filters in order with the analysis branch compiler.', flush=True)
-    selected = []
+    print('Compiling filters in project order.', flush=True)
+    selected, states = [], []
     result = firmware
-    with tempfile.TemporaryDirectory() as scratch:
-        source = Path(scratch) / 'media.bin'
-        candidate = Path(scratch) / 'candidate.bin'
-        source.write_bytes(firmware)
-        for name in names:
-            label = f'filters/{name}'
-            print(f'Attempting {label}', flush=True)
-            try:
-                if any(name.casefold() == prior.casefold() for prior in selected):
-                    raise ValueError('duplicate filter filename')
-                process = subprocess.run(
-                    ['node', str(FILTER_COMPILER), str(source), str(directory), str(candidate),
-                     json.dumps([*selected, name])],
-                    capture_output=True, text=True, encoding='utf-8', errors='replace', check=False,
-                )
-                if process.returncode:
-                    raise ValueError(process.stderr.strip() or f'filter compiler exited with code {process.returncode}')
-                metadata = json.loads(process.stdout)
-                candidate_image = candidate.read_bytes()
-                files = [item['file'] for item in metadata['filters']]
-                if files != [*selected, name] or len(candidate_image) != len(firmware):
-                    raise ValueError('filter compiler returned an unexpected file list or image size')
-            except FileNotFoundError as error:
-                reject(label, f'Node.js or a compiler output could not be opened ({error})', skipped)
-                continue
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                reject(label, error, skipped)
-                continue
-            result = candidate_image
-            selected.append(name)
-            applied.append(label)
-            print(f'  ACCEPTED {label} (filter {len(selected)})', flush=True)
+    spill_counts = {}
+    for name in names:
+        label = f'filters/{name}'
+        print(f'Attempting {label}', flush=True)
+        try:
+            if any(name.casefold() == prior.casefold() for prior in selected):
+                raise ValueError('duplicate filter filename')
+            state = read_filter(directory / name)
+            candidate, storage = compile_filters(firmware, [*states, state], wav_gaps)
+        except (OSError, ValueError) as error:
+            reject(label, error, skipped)
+            continue
+        result, spill_counts = candidate, storage
+        selected.append(name)
+        states.append(state)
+        applied.append(label)
+        print(f'  ACCEPTED {label} (filter {len(selected)})', flush=True)
+    for name, count in spill_counts.items():
+        print(f'  EXTRA LUTs: {count} channel table(s), {count * 256:,} bytes after {name}', flush=True)
     return result
 
 
@@ -285,8 +327,9 @@ def compile_project(project, timestamp, applied, skipped):
         raise ValueError('current UTC time is outside the supported firmware timestamp range')
     firmware = bytearray(original)
     print(f'Compiling {project}', flush=True)
-    apply_media(project, original, firmware, applied, skipped)
-    firmware = bytearray(apply_filters(project / 'filters', firmware, applied, skipped))
+    wav_gaps = apply_media(project, original, firmware, applied, skipped)
+    apply_icons(project / 'icons', original, firmware, applied, skipped)
+    firmware = apply_filters(project / 'filters', firmware, wav_gaps, applied, skipped)
     if firmware[:0xA600] != original[:0xA600] or firmware[0xF1200:] != original[0xF1200:]:
         raise ValueError('the boot/update or trailing region changed unexpectedly')
     struct.pack_into('<I', firmware, 0x14, timestamp)
@@ -305,15 +348,23 @@ def compile_project(project, timestamp, applied, skipped):
 
 
 def main():
-    timestamp = int(time.time())
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('project', type=Path, help='Folder with replacement assets and optional filters/')
+    parser.add_argument('project', type=Path, help='Project folder with optional audio/, images/, icons/ and filters/')
+    parser.add_argument('--min-timestamp', type=int, default=0, help='Timestamp already installed on the camera')
     args = parser.parse_args()
     project = args.project.resolve()
     if not project.is_dir():
         parser.error(f'project folder does not exist: {project}')
     applied, skipped = [], []
     try:
+        latest = args.min_timestamp
+        installed = project / 'hx330x_sdk.bin'
+        if installed.is_file():
+            with installed.open('rb') as stream:
+                header = stream.read(24)
+            if len(header) == 24 and header[4:8] == b'BLDR':
+                latest = max(latest, struct.unpack_from('<I', header, 0x14)[0])
+        timestamp = max(int(time.time()), latest + 1)
         output = compile_project(project, timestamp, applied, skipped)
     except (BuildCancelled, KeyboardInterrupt):
         print('Build cancelled. No firmware was written.', file=sys.stderr)
