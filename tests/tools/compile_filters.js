@@ -1,12 +1,12 @@
-// Project filters with transient, checked heap LUT storage; no boot/update/tail edits.
+// Historical v0.2 recipe used by the instruction tests.
 'use strict';
 const fs=require('fs'),path=require('path'),G6=require('../filter-emulator/model.js'),{cycle}=require('./patch_g6.js');
 const WAV_OFFSET=0xA16CE,WAV_CAPACITY=70104;
-function compile(source,directory,{files}={}){
+function compile(source,directory){
   if(source.length!==0x100000)throw Error('Expected a full original media image.');
-  const data=Buffer.from(source),ROM=0x06000000,patches=[],manifest=path.join(directory,'../project.json');
-  const names=files||(fs.existsSync(manifest)?JSON.parse(fs.readFileSync(manifest)).filters:fs.readdirSync(directory).filter(n=>/\.json$/i.test(n)).sort());
-  if(!Array.isArray(names)||!names.length||names.length>7||new Set(names).size!==names.length||!names.every(n=>typeof n==='string'&&path.basename(n)===n&&/\.json$/i.test(n)))throw Error('Use 1..7 distinct filter filenames.');
+  const data=Buffer.from(source),ROM=0x06000000,patches=[];
+  const names=fs.readdirSync(directory,{withFileTypes:true}).filter(entry=>entry.isFile()&&/\.json$/i.test(entry.name)).map(entry=>entry.name).sort();
+  if(!names.length||names.length>7)throw Error('Use 1..7 distinct filter filenames.');
   const filters=names.map((file,i)=>({file,id:0x20+i,state:G6.validate(JSON.parse(fs.readFileSync(path.join(directory,file),'utf8')))}));
   const patch=(offset,bytes,note)=>{const b=Buffer.from(bytes);if(offset<0x200||offset+b.length>0xF1200||patches.some(p=>offset<p.offset+p.length&&offset+b.length>p.offset))throw Error('Unsafe/overlapping project patch.');b.copy(data,offset);patches.push({offset,length:b.length,note});};
   const u32=v=>{const b=Buffer.alloc(4);b.writeUInt32LE(v>>>0);return b;};
@@ -54,5 +54,4 @@ function compile(source,directory,{files}={}){
   if(!data.subarray(0x200,0xA600).equals(source.subarray(0x200,0xA600))||!data.subarray(0xF1200).equals(source.subarray(0xF1200)))throw Error('Boot/update or trailing region changed.');
   return {data,filters:filters.map(f=>({file:f.file,id:f.id,name:f.state.name,enabled:f.state.enabled})),storage:{strategy:'transient-heap',bankOffset,bankBytes:bank.length,channelTables:bank.length/256,recordsStart:0x81614,recordsEnd:next,codeStart:start,codeEnd:end,codeBytes:words.length*4,wavOffset:WAV_OFFSET,wavRiffEnd:riffEnd,wavPcmEnd:pcmEnd,wavCapacityEnd:WAV_OFFSET+WAV_CAPACITY},patches};
 }
-if(require.main===module){const [input,directory,output]=process.argv.slice(2);const result=compile(fs.readFileSync(input),directory);fs.writeFileSync(output,result.data);console.log(JSON.stringify({filters:result.filters,storage:result.storage,patches:result.patches}));}
 module.exports={compile};

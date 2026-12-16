@@ -1,7 +1,0 @@
-[      43ms] [LOG] %cPeachr%c  Nice, you found the console. Nothing in here but state, ads and regret.
-Real bug? "Report a bug" in the menu pays in Premium time.
-Scraping? The good stuff needs a real browser. Sorry, curl. color:#ff6a1a;font-weight:900;font-size:20px;font-family:Bricolage Grotesque,sans-serif color:#c9b8a8;font-size:12px;line-height:1.6 @ https://peachr.tv/static/app.be61f215ec.js:10
-[     167ms] [ERROR] Failed to load resource: the server responded with a status of 400 () @ https://s.magsrv.com/v1/api.php:1
-[     326ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://peachr.tv/ads/ad-banner.js?_=1795809080906:1
-[    1780ms] [ERROR] Access to image at 'https://preview.redd.it/hs7sck31i1fh1.gif?width=320&crop=smart&format=png8&s=aeed6fad9a4db92018ea7a289161fe960e7a697d' from origin 'https://peachr.tv' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. @ https://peachr.tv/u/matchaoatmilky:1
-[    1780ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://preview.redd.it/hs7sck31i1fh1.gif?width=320&crop=smart&format=png8&s=aeed6fad9a4db92018ea7a289161fe960e7a697d:1

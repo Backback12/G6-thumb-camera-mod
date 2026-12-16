@@ -9,10 +9,10 @@ import unittest
 
 from PIL import Image
 
-from g6_icons import TRANSPARENT, icon_bank
+from tools.g6_icons import TRANSPARENT, icon_bank
 
 ROOT = Path(__file__).resolve().parents[2]
-ORIGINAL = (ROOT / 'backup1.bin').read_bytes()
+ORIGINAL = (ROOT / 'original_firmware_extracted/backup1.bin').read_bytes()
 
 
 class IconProjectTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class IconProjectTests(unittest.TestCase):
         )
 
     def test_original_project_rebuilds_byte_for_byte_outside_timestamp(self):
-        shutil.copytree(ROOT / 'custom/original', self.project, dirs_exist_ok=True)
+        shutil.copytree(ROOT / 'firmware_profiles/original', self.project, dirs_exist_ok=True)
         result = self.compile()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('Applied (79):', result.stdout)
@@ -66,7 +66,7 @@ class IconProjectTests(unittest.TestCase):
         with Image.new('RGB', (24, 24)) as replacement:
             replacement.save(wrong_format, format='JPEG')
         broken = self.icons / '2.png'
-        original = (ROOT / 'custom/original/icons/2.png').read_bytes()
+        original = (ROOT / 'firmware_profiles/original/icons/2.png').read_bytes()
         broken.write_bytes(original[:-20])
         for path, message in [(wrong_size, 'expected 24×24'), (wrong_format, 'expected a valid PNG'),
                               (broken, 'expected a valid PNG')]:

@@ -200,26 +200,32 @@ $('backup').onchange=async event=>{try{const f=event.target.files[0];if(f)await 
 $('project-name').oninput=validate;$('minimum-time').oninput=validate;
 function build(){return C.compile(original,{replacements,iconPixels,filters,timestamp:now(),minTimestamp:minimum()});}
 async function projectEntries(result,folder){
-  const entries=[],manifest={schema:'g6-project-v1',name:cleanProjectName(),timestamp:result.timestamp,baseSha256:C.SHA256,filters:filters.map(f=>f.file),icons:{},media:[]};
+  const entries=[],mediaFiles=[],iconIds=Object.keys(iconPixels);
   for(const asset of C.assets){
     const data=replacements[asset.name];
     if(!data)continue;
     const name=C.projectMediaPath(asset);
     entries.push({name,data});
-    manifest.media.push(name);
+    mediaFiles.push(name);
   }
   for(const [id,pixels]of Object.entries(iconPixels)){
     const canvas=document.createElement('canvas');
     drawIcon(canvas,Number(id),pixels);
     const name=`icons/${id}.png`;
     entries.push({name,data:new Uint8Array(await (await png(canvas)).arrayBuffer())});
-    manifest.icons[id]=name;
   }
-  for(const f of filters)entries.push({name:'filters/'+f.file,data:JSON.stringify(G6.compact(f.state),null,2)+'\n'});
+  const filterFiles=filters.map((filter,index)=>{
+    const prefix=String(index+1).padStart(2,'0')+'_';
+    const base=filter.file.slice(0,-5).replace(/^\d{2}_/,'');
+    const name=prefix+base.slice(0,92)+'.json';
+    entries.push({name:'filters/'+name,data:JSON.stringify(G6.compact(filter.state),null,2)+'\n'});
+    return name;
+  });
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',result.data)),v=>v.toString(16).padStart(2,'0')).join('');
-  const table=['| Position | File | ID |','| --- | --- | --- |','| 0 | Normal | 00 |',...result.filters.map((f,i)=>`| ${i+1} | ${f.file.replaceAll('|','\\|')} | ${C.hex(f.id)} |`)];
-  const readme=`# ${manifest.name}\n\nUnix timestamp: **${result.timestamp}** (${new Date(result.timestamp*1000).toISOString()}).\n\nOutput: hx330x_sdk.bin, ${result.data.length} bytes; SHA-256 ${sha}.\nOriginal SHA-256: ${C.SHA256}.\n\n${table.join('\n')}\n\nMedia replacements: ${manifest.media.join(', ')||'none (factory media)'}.\nIcon replacements: ${Object.keys(manifest.icons).join(', ')||'none'}.\n\nRGB LUTs: ${result.storage.channelTables} tables / ${result.storage.bankBytes} bytes, additional transient heap plus ${result.storage.stackBytes} stack bytes. Heap availability/fragmentation is unknown, particularly while recording.\nLUT source: ${result.storage.bankBytes?C.hex(result.storage.bankOffset)+' after the declared WAV end':'none'} in the existing 00001291.wav allocation. Extra WAV parameter records: ${Math.max(0,result.storage.overflowEnd-result.storage.overflowStart)} bytes.\n\nCode remains in the existing LUT switch/filter handler. Boot/update prefix and trailing FF area are untouched except header timestamp 0x14; exactly the last FF byte is removed.\nNo media samples/scan data are trimmed or recompressed. Icons use the unchanged factory palette. JSON preview assumptions do not change firmware arithmetic.\n\n## Patch map\n\n${result.patches.map(p=>`- ${C.hex(p.offset)} + ${p.length}: ${p.note}`).join('\n')}\n`;
-  entries.push({name:'project.json',data:JSON.stringify(manifest,null,2)+'\n'},{name:'README.md',data:readme},{name:'hx330x_sdk.bin',data:result.data});return entries.map(e=>({...e,name:folder?folder+'/'+e.name:e.name}));
+  const table=['| Position | File | ID |','| --- | --- | --- |','| 0 | Normal | 00 |',...result.filters.map((f,i)=>`| ${i+1} | ${filterFiles[i]} | ${C.hex(f.id)} |`)];
+  const readme=`# ${cleanProjectName()}\n\nUnix timestamp: **${result.timestamp}** (${new Date(result.timestamp*1000).toISOString()}).\n\nOutput: hx330x_sdk.bin, ${result.data.length} bytes; SHA-256 ${sha}.\nOriginal SHA-256: ${C.SHA256}.\n\n${table.join('\n')}\n\nMedia replacements: ${mediaFiles.join(', ')||'none (factory media)'}.\nIcon replacements: ${iconIds.join(', ')||'none'}.\n\nRGB LUTs: ${result.storage.channelTables} tables / ${result.storage.bankBytes} bytes, additional transient heap plus ${result.storage.stackBytes} stack bytes. Heap availability/fragmentation is unknown, particularly while recording.\nLUT source: ${result.storage.bankBytes?C.hex(result.storage.bankOffset)+' after the declared WAV end':'none'} in the existing 00001291.wav allocation. Extra WAV parameter records: ${Math.max(0,result.storage.overflowEnd-result.storage.overflowStart)} bytes.\n\nCode remains in the existing LUT switch/filter handler. Boot/update prefix and trailing FF area are untouched except header timestamp 0x14; exactly the last FF byte is removed.\nNo media samples/scan data are trimmed or recompressed. Icons use the unchanged factory palette. JSON preview assumptions do not change firmware arithmetic.\n\n## Patch map\n\n${result.patches.map(p=>`- ${C.hex(p.offset)} + ${p.length}: ${p.note}`).join('\n')}\n`;
+  entries.push({name:'README.md',data:readme},{name:'hx330x_sdk.bin',data:result.data});
+  return entries.map(e=>({...e,name:folder?folder+'/'+e.name:e.name}));
 }
 async function writeFile(handle,data){const out=await handle.createWritable();try{await out.write(data);await out.close();}catch(e){await out.abort().catch(()=>{});throw e;}}
 async function exportProject(mode){
@@ -241,5 +247,5 @@ async function exportProject(mode){
 $('save-bin').onclick=()=>exportProject('bin');$('save-folder').onclick=()=>exportProject('folder');$('save-zip').onclick=()=>exportProject('zip');
 setInterval(()=>{if(original&&!busy)validate();},1000);
 (async()=>{try{const response=await fetch('./icons.json');if(response.ok)labels=await response.json();}catch{}
-  try{const response=await fetch('../backup1.bin');if(!response.ok)throw Error('Original download failed.');await setOriginal(new Uint8Array(await response.arrayBuffer()));}catch(e){$('project-status').textContent='Automatic original load failed. Select the verified backup below, or serve the repository over HTTPS/localhost.';$('project-status').className='error';message(e);}
+  try{const response=await fetch('../original_firmware_extracted/backup1.bin');if(!response.ok)throw Error('Original download failed.');await setOriginal(new Uint8Array(await response.arrayBuffer()));}catch(e){$('project-status').textContent='Automatic original load failed. Select the verified backup below, or serve the repository over HTTPS/localhost.';$('project-status').className='error';message(e);}
 })();

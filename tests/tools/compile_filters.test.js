@@ -94,9 +94,8 @@ const pythonStates=()=>{
 };
 
 test('Python compiler splits extra LUTs across shortened media slots and applies all stage combinations',()=>pythonProject(({dir,save,invoke,output})=>{
-  const states=pythonStates(),files=['stock.json','extra.json','bypass.json','baseline.json'];
+  const states=pythonStates(),files=['01_stock.json','02_extra.json','03_bypass.json','04_baseline.json'];
   files.forEach((name,i)=>save(name,states[i]));
-  fs.writeFileSync(path.join(dir,'project.json'),JSON.stringify({filters:files}));
   const audio=path.join(dir,'audio');
   fs.mkdirSync(audio);
   // Each prepared WAV has room for exactly one aligned channel table.
@@ -150,15 +149,14 @@ test('Python compiler splits extra LUTs across shortened media slots and applies
 
 test('Python compiler keeps stock-only filters with full-size media and handles extra capacity failures atomically',()=>pythonProject(({dir,save,invoke,output})=>{
   const [stock,extra,bypass,baseline]=pythonStates();
-  for(const [name,state]of Object.entries({stock,extra,bypass,baseline}))save(`${name}.json`,state);
-  fs.writeFileSync(path.join(dir,'project.json'),JSON.stringify({filters:['stock.json','extra.json','bypass.json','baseline.json']}));
+  for(const [name,state]of [['01_stock.json',stock],['02_extra.json',extra],['03_bypass.json',bypass],['04_baseline.json',baseline]])save(name,state);
   for(const [folder,name]of [['wav','00001291.wav'],['jpg','00001565.jpg']]){
-    fs.copyFileSync(path.join(root,'extracted',folder,name),path.join(dir,name));
+    fs.copyFileSync(path.join(root,'original_firmware_extracted',folder,name),path.join(dir,name));
   }
   const accepted=invoke('y\n');
   assert.ifError(accepted.error);assert.equal(accepted.status,0,accepted.stdout+accepted.stderr);
   assert.match(accepted.stderr,/extra LUT needs 256 bytes/);
-  assert.match(accepted.stdout,/Skipped \(1\): filters\/extra.json/);
+  assert.match(accepted.stdout,/Skipped \(1\): filters\/02_extra\.json/);
   const saved=fs.readFileSync(output),m=machine(saved),ids=[...saved.subarray(0x7C504,0x7C507)];
   assert.equal(saved[0x7C507],0);
   for(const [index,state]of [stock,bypass,baseline].entries()){

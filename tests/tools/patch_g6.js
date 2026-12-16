@@ -331,7 +331,7 @@ function main(argv) {
       if (fs.existsSync(file)) latest = Math.max(latest, fs.readFileSync(file).readUInt32LE(0x14));
       if (builds.some(b => b.folder === build.folder)) check(args['--force'] || !fs.existsSync(file), `${file} exists; use --force.`);
     }
-    for(const directory of [outDir,path.join(ROOT,'custom')])if(fs.existsSync(directory))for(const entry of fs.readdirSync(directory,{withFileTypes:true}))if(entry.isDirectory()){
+    for(const directory of [outDir,path.join(ROOT,'firmware_profiles')])if(fs.existsSync(directory))for(const entry of fs.readdirSync(directory,{withFileTypes:true}))if(entry.isDirectory()){
       const file=path.join(directory,entry.name,NAME);if(fs.existsSync(file)){const b=fs.readFileSync(file);if([SIZE,SIZE-1].includes(b.length)&&b.subarray(4,8).toString()==='BLDR')latest=Math.max(latest,b.readUInt32LE(0x14));}
     }
     const start = args['--timestamp'] ? Number(args['--timestamp']) : Math.max(Math.floor(Date.now() / 1000), latest + 1);

@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const C=require('./core'),G6=require('./filter-editor/model'),{run}=require('../tests/tools/verify_isp');
-const original=fs.readFileSync(path.join(__dirname,'../backup1.bin')),timestamp=1796000000;
+const original=fs.readFileSync(path.join(__dirname,'../original_firmware_extracted/backup1.bin')),timestamp=1796000000;
 function tinyWav(){const wav=Buffer.from(original.subarray(C.wavSlot.offset,C.wavSlot.offset+44+128));wav.writeUInt32LE(164,4);wav.writeUInt32LE(128,40);return wav;}
 function configs(n){return Array.from({length:n},(_,i)=>{const state=G6.defaults();state.name=`Probe ${i}`;state.enabled.lut=true;state.enabled.matrix=state.enabled.saturation=state.enabled.color=i%2===0;state.saturation.fill((i+16)&255);state.lut=state.lut.map((a,c)=>a.map(v=>(v+i*37+c*13)&255));return {file:`probe-${i}.json`,state};});}
 function machine(bytes,{freeSize=0x30000,block=0x02040000}={}){
@@ -38,7 +38,10 @@ test('RAM exhaustion and out-of-range allocator result skip copying, leave other
   for(const options of [{freeSize:1024},{block:0x02300000}]){const m=machine(result.data,options),r=m.apply(result.filters[0].id);assert.equal(m.reads,0);m.check();assert.deepEqual(Array.from({length:256},(_,i)=>r.rb(0x84600+i)),Array.from({length:256},(_,i)=>i));}
 });
 test('v0.2 project: same 18 LUT tables, full WAV samples, no added tail or boot modifications',()=>{
-  const directory=path.join(__dirname,'../custom/1795664901_connor_custom_v0.2'),project=JSON.parse(fs.readFileSync(path.join(directory,'project.json'))),filters=project.filters.map(file=>({file,state:JSON.parse(fs.readFileSync(path.join(directory,'filters',file)))})),replacements={};
+  const directory=path.join(__dirname,'../firmware_profiles/connor_custom_v0.2'),filterDirectory=path.join(directory,'filters');
+  const filters=fs.readdirSync(filterDirectory).filter(file=>file.endsWith('.json')).sort()
+    .map(file=>({file,state:JSON.parse(fs.readFileSync(path.join(filterDirectory,file)))}));
+  const replacements={};
   for(const a of C.assets){
     const file=path.join(directory,C.projectMediaPath(a));
     if(fs.existsSync(file))replacements[a.name]=fs.readFileSync(file);

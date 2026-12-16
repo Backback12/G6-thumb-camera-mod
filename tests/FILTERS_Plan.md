@@ -704,9 +704,9 @@ Validation: 23 model/file tests and 44 original-instruction checks pass. Isolate
 
 ## V0.2 transient heap build (2026-11-26)
 
-User requested restoring all 18 channel LUTs from v0.1. Release: custom/1795664901_connor_custom_v0.2, Unix **1795664901**, SHA-256 **bdb5921bb3792a93aa250439206beaae8418becc35d2318d4827e4a7c30062ce**. Seven identical source JSON presets remain alphabetical after Normal; six have three LUTs, temp is matrix-only. V0.1 and all source files are preserved.
+The original v0.2 release restored all 18 channel LUTs from v0.1. Its Unix timestamp was **1795664901** and its SHA-256 was **bdb5921bb3792a93aa250439206beaae8418becc35d2318d4827e4a7c30062ce**. Six presets have three LUTs. The sixth preset, `06_temp.json`, is matrix-only. The current profile stores the same filter records in numbered order. [Current profile](../firmware_profiles/connor_custom_v0.2/)
 
-The checked-in v0.2 binary is the timestamp refresh from Unix **1796578590**, SHA-256 **05e4466b57f252926e26f6a4960cabf1866b1be94204899891d9b5c3eb4f184a**. A byte comparison with the original release found changes only at header offsets `14..16`. [Current release README](../custom/1795664901_connor_custom_v0.2/README.md)
+The archived v0.2 binary is the timestamp refresh from Unix **1796578590**, SHA-256 **05e4466b57f252926e26f6a4960cabf1866b1be94204899891d9b5c3eb4f184a**. A byte comparison with the original release found changes only at header offsets `14..16`. [Archived release and patch map](binaries/connor_custom_v0.2_legacy/README.md)
 
 The implementation loads the entire 4,608-byte bank during a LUT-changing command, not permanently at boot: allocate with original 26760, check null/main-RAM bounds, copy through original flash-read service, upload three RAM tables with 4DDC8, then free with original 2695C. This avoids any persistent owner pointer, leak across mode reinitialization or reservation during normal recording. Allocation failure uses original 5973C LUT fallback; other selected parameter stages still apply. The allocator's free lists choose the block; no fixed spare RAM address is guessed. Tests preserve a separate live allocation and reject fragmented/non-main-RAM results. Real recording-time headroom is not measured; failure is handled instead of assumed away.
 

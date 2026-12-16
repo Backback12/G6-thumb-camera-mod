@@ -92,7 +92,7 @@
   <p><label>Add JSON files <input id="filter-import" type="file" accept=".json,application/json" multiple disabled></label>
     <button id="filters-copy" disabled>Copy all JSON</button></p>
   <details id="filter-json-panel"><summary>Import / view filter JSON</summary>
-    <p class="note">Accepts a full or compact filter, an array of filters, or exported {filters:[{file,state}]} JSON. JSON is data, never executed. Loading files appends in filename order; project.json preserves project order. Select a custom filter to print its config here.</p>
+    <p class="note">Accepts a full or compact filter, an array of filters, or exported {filters:[{file,state}]} JSON. Loading files appends in filename order. Folder and ZIP exports number the filenames in camera order.</p>
     <textarea id="filter-json" aria-label="Filter JSON" spellcheck="false" placeholder="Paste filter JSON here"></textarea>
     <button id="filter-paste" disabled>Add pasted JSON</button><button id="filter-print" disabled>Print all filters</button>
   </details>

@@ -1,4 +1,4 @@
-# connor_custom_v0.2
+# Archived connor_custom_v0.2
 
 Built UTC: 2026-12-06T17:36:30+00:00. Unix timestamp: **1796578590**.
 
@@ -9,13 +9,13 @@ Position 0 is startup Normal; short Down advances, Up reverses. These custom com
 | Position | Effect ID | Filter file |
 | ---: | --- | --- |
 | 0 | 00 | Normal |
-| 1 | 20 | filters/inverted-reality-glitch.json |
-| 2 | 21 | filters/jagged-lut.json |
-| 3 | 22 | filters/lut-funky-darks.json |
-| 4 | 23 | filters/neon-barf.json |
-| 5 | 24 | filters/subtle-rainbow.json |
-| 6 | 25 | filters/temp.json |
-| 7 | 26 | filters/warm-lut.json |
+| 1 | 20 | filters/01_inverted-reality-glitch.json |
+| 2 | 21 | filters/02_jagged-lut.json |
+| 3 | 22 | filters/03_lut-funky-darks.json |
+| 4 | 23 | filters/04_neon-barf.json |
+| 5 | 24 | filters/05_subtle-rainbow.json |
+| 6 | 25 | filters/06_temp.json |
+| 7 | 26 | filters/07_warm-lut.json |
 
 Media replacements: 00001565.jpg, 00001580.jpg, 00000989.wav, 00001264.wav, 00001291.wav, 00001548.wav.
 
@@ -27,7 +27,7 @@ Boot/SD-update bytes 0x200..0xA5FF are unchanged, as are other application routi
 
 SHA-256: `05e4466b57f252926e26f6a4960cabf1866b1be94204899891d9b5c3eb4f184a`.
 
-Rebuild from repository root: `python replace_g6.py --project "custom/1795664901_connor_custom_v0.2"`. Rebuilds choose a newer timestamp; rename the folder to match that timestamp when keeping another release.
+The current profile holds the same source media and filter records under the filenames above. Its current Python build uses stock LUT slots and a 768-byte temporary allocation for filters that use overflow tables. The patch map below describes the archived binary. [Current profile](../../../firmware_profiles/connor_custom_v0.2/)
 
 ## Filter patch map
 

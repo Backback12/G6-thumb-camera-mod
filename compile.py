@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Compile a G6 project folder into hx330x_sdk.bin."""
+"""Compile a G6 firmware profile into hx330x_sdk.bin."""
 import argparse
 import hashlib
 import io
-import json
 from pathlib import Path
 import struct
 import sys
@@ -11,11 +10,11 @@ import tempfile
 import time
 import wave
 
-from g6_filters import compile_filters, read_filter
-from g6_icons import icon_bank, read_icon
+from tools.g6_filters import compile_filters, read_filter
+from tools.g6_icons import icon_bank, read_icon
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = ROOT / 'backup1.bin'
+SOURCE = ROOT / 'original_firmware_extracted' / 'backup1.bin'
 SOURCE_HASH = '278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6babd15d194a41e286184'
 
 # Foremost audit: filename -> byte offset in the original firmware.
@@ -173,16 +172,17 @@ def apply_media(project, original, firmware, applied, skipped):
     wav_gaps = []
     directory = struct.unpack_from('<I', original, 0x18)[0] << 9
     wav_entries = dict(struct.iter_unpack('<II', original[directory:directory + 4 * 8]))
-    audio_suffixes = ('.wav',)
-    image_suffixes = ('.jpg', '.jpeg')
     paths = []
-    for folder, suffixes in [('audio', audio_suffixes), ('images', image_suffixes), ('', audio_suffixes + image_suffixes)]:
+    for folder, suffixes in [('audio', ('.wav',)), ('images', ('.jpg', '.jpeg'))]:
         source = project / folder
         if source.exists():
             if not source.is_dir():
                 raise ValueError(f'{folder} must be a directory')
             paths.extend(sorted((path for path in source.iterdir() if path.suffix.lower() in suffixes),
                                 key=lambda path: path.name.casefold()))
+    # Match stock filenames for legacy flat projects so project previews stay out of the build.
+    paths.extend(sorted((path for path in project.iterdir() if path.name.lower() in OFFSETS),
+                        key=lambda path: path.name.casefold()))
 
     replaced = set()
     for path in paths:
@@ -261,56 +261,33 @@ def apply_icons(directory, original, firmware, applied, skipped):
         print(f'  ACCEPTED {label} ({width}×{height} pixels, {mapped} mapped to the shared palette)', flush=True)
 
 
-def filter_names(directory, skipped):
-    names = sorted((path.name for path in directory.iterdir() if path.suffix.lower() == '.json'), key=str.casefold)
-    manifest = directory.parent / 'project.json'
-    if not manifest.exists():
-        return names
-    print('Attempting project.json (filter order)', flush=True)
-    try:
-        config = json.loads(manifest.read_text(encoding='utf-8-sig'))
-        order = config.get('filters') if isinstance(config, dict) else None
-        if not isinstance(order, list) or any(
-            not isinstance(name, str) or not name.lower().endswith('.json') or any(c in name for c in '/\\:')
-            for name in order
-        ):
-            raise ValueError('expected a filters list of plain JSON filenames')
-        if len({name.casefold() for name in order}) != len(order):
-            raise ValueError('duplicate filter filenames in the manifest')
-    except (OSError, ValueError) as error:
-        reject('project.json', error, skipped)
-        print('  Using alphabetical filter order.', flush=True)
-        return names
-    print(f'  ACCEPTED project.json ({len(order)} listed filters)', flush=True)
-    return order
-
-
 def apply_filters(directory, firmware, wav_gaps, applied, skipped):
     if not directory.exists():
         return firmware
     if not directory.is_dir():
         reject('filters', 'expected a directory', skipped)
         return firmware
-    names = filter_names(directory, skipped)
-    if not names:
+    paths = sorted((path for path in directory.iterdir() if path.is_file() and path.suffix.lower() == '.json'),
+                   key=lambda path: (path.name.casefold(), path.name))
+    if not paths:
         return firmware
-    print('Compiling filters in project order.', flush=True)
-    selected, states = [], []
+    print('Compiling filters in filename order.', flush=True)
+    selected, states = set(), []
     result = firmware
     spill_counts = {}
-    for name in names:
-        label = f'filters/{name}'
+    for path in paths:
+        label = f'filters/{path.name}'
         print(f'Attempting {label}', flush=True)
         try:
-            if any(name.casefold() == prior.casefold() for prior in selected):
+            if path.name.casefold() in selected:
                 raise ValueError('duplicate filter filename')
-            state = read_filter(directory / name)
+            state = read_filter(path)
             candidate, storage = compile_filters(firmware, [*states, state], wav_gaps)
         except (OSError, ValueError) as error:
             reject(label, error, skipped)
             continue
         result, spill_counts = candidate, storage
-        selected.append(name)
+        selected.add(path.name.casefold())
         states.append(state)
         applied.append(label)
         print(f'  ACCEPTED {label} (filter {len(selected)})', flush=True)
@@ -349,7 +326,7 @@ def compile_project(project, timestamp, applied, skipped):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('project', type=Path, help='Project folder with optional audio/, images/, icons/ and filters/')
+    parser.add_argument('project', type=Path, help='Profile folder with optional audio/, images/, icons/ and filters/')
     parser.add_argument('--min-timestamp', type=int, default=0, help='Timestamp already installed on the camera')
     args = parser.parse_args()
     project = args.project.resolve()
