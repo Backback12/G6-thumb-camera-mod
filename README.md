@@ -1,7 +1,8 @@
-# G6-thumb-camera-mod
+# [WIP] G6-thumb-camera-mod
 
-Create custom sounds/images on your G6 Thumb Camera.
-This repo can generate custom firmware to be uploaded to your G6 Thumb Camera.
+Create custom sounds/images/filters on your G6 Thumb Camera.
+
+This project generates custom firmware to be uploaded to your G6 Thumb Camera.
 
 # WARNING
 Use at your own risk. Flashing custom firmware has risks of damaging your camera. I’m not responsible for data loss, or a camera that stops working as a result of using this project.
@@ -44,9 +45,9 @@ The table gives each slot's maximum size. JPGs should(?) match the listed dimens
 | `00001428.wav` | Finished writing firmware | 61,442 | 16,000 Hz |
 | `00001548.wav` | Menu click | 1,882 | 16,000 Hz |
 
-Keep the stock filenames for replacement WAVs in `audio/` and JPEGs in `images/`. Use `icons/<decimal ID>.png` for same-size icon replacements. Install Pillow with `python -m pip install Pillow` to process PNG icons.
+Keep the stock filenames for replacement WAVs in `audio/` and JPEGs in `images/`. Use `icons/<decimal ID>.png` for same-size icon replacements.
 
-The compiler attempts every JSON file directly in `filters/` in filename order. Use two-digit prefixes like `03_lut-funky-darks.json` to set the camera order. The first distinct RGB curves use the stock LUT slots. Extra curves use room after the audio ends in shortened WAVs. If a preset fails validation or runs out of space, the compiler asks whether to skip it and continue.
+The compiler attempts every JSON file directly in `filters/` in filename order. If a preset fails validation or runs out of space, the compiler asks whether to skip it and continue.
 
 ## Step 2/3: Generate Custom Firmware File
 From the repo root, run:
