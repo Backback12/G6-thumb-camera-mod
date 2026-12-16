@@ -62,6 +62,7 @@ function patchImage(source, patches, timestamp) {
   return b.subarray(0, SIZE - 1); // Remove exactly the final FF; never trim the entire FF tail.
 }
 function presets(source, round = 1) {
+  if(round===8)return [require('./lut_edge_probes').build(source)];
   if(round===7)return [require('./cartoon_probes').build(source)];
   if(round===6)return [require('./edge_probes').build(source,{cycle})];
   const active = [0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x20, 0x21];
@@ -271,14 +272,14 @@ function writeOutput(filename, data, force) {
   fs.writeFileSync(filename, data);
 }
 function catalog(outDir, source) {
-  const results = [1,2,3,4,5,6,7].flatMap(round=>presets(image(source),round)).flatMap(build => {
+  const results = [1,2,3,4,5,6,7,8].flatMap(round=>presets(image(source),round)).flatMap(build => {
     const filename = path.join(outDir, build.folder, NAME);
     if (!fs.existsSync(filename)) return [];
     const data = fs.readFileSync(filename);
     return [{ build, data, timestamp: data.readUInt32LE(0x14) }];
   });
   const lines = ['# Firmware test builds', '',
-    'Builds **01..09 have owner feedback**. Build 10 tests cartoon lines, limited palettes, blue and yellow tones, and ways to suppress white areas. Build 09 confirms live/saved LUT + edge coexistence and distinct spatial-bank roles. Bookmarks include 09/9 bold primaries and 09/14 white-edge overlay. Rebuild older files with a newer timestamp before switching back.', '',
+    'Builds **01..09 and 11 have owner feedback**. Build 10 tests cartoon palettes and outlines. Build 11 reported broad whitening with bank A and white outlines with bank B. Bookmarks include 09/9 bold primaries, 09/14 white-edge overlay, 11/3 white outlines and 11/18 RGB split with white seams. Rebuild older files with a newer timestamp before switching back.', '',
     `Source: original backup, SHA-256 \`${sha(source)}\`. New files are **1,048,575 bytes**: full little-endian Unix timestamp at \`0x14..0x17\`, then exactly one final \`FF\` removed. Asset bytes are original.`, '',
     '| Folder | Unix timestamp | UTC | Description |', '| --- | ---: | --- | --- |'];
   for (const folder of ['2A', '2B', '2C']) {
@@ -289,9 +290,9 @@ function catalog(outDir, source) {
     }
   }
   for (const r of results) lines.push(`| [${r.build.folder}](${r.build.folder}/${NAME}) | ${r.timestamp} | ${new Date(r.timestamp * 1000).toISOString()} | ${r.build.title}; Normal + ${r.build.filters.length-1} test filters. |`);
-  lines.push('', 'Rebuild 10 with `node tests/tools/patch_g6.js --tests --round 7 --force`. Rounds 6/5/4 make builds 09/08/07 respectively. Earlier rounds 1/2/3 make 01..03, 04/05 and 06. Add `--min-timestamp NUMBER` when needed. Saved test and custom binaries supply the timestamp floor.', '',
-    'Latest [07/08 feedback](../FILTERS_Plan.md#hardware-feedback-builds-07-and-08): 07/8 is the preferred cartoon bookmark (replaces 07/7). Build-08 shadow noise and brightness-band observations are diagnostic notes. Original 04/7 was unobserved; the same offsets were later tested at 06/7.', '',
-    '**Position 0 = startup Normal.** Short Down advances and Up reverses. Build 10 has positions 0..24. [Build 10 test guide](filters-10-cartoon/README.md) · [Build 09 test guide](filters-09-convolution/README.md).', '',
+  lines.push('', 'Rebuild 11 with `node tests/tools/patch_g6.js --tests --round 8 --force`. Rounds 7/6/5/4 make builds 10/09/08/07 respectively. Earlier rounds 1/2/3 make 01..03, 04/05 and 06. Add `--min-timestamp NUMBER` when needed. Saved test and custom binaries supply the timestamp floor.', '',
+    '[Build 11 feedback](../FILTERS_Plan.md#hardware-feedback-build-11) includes the flat-LUT A/B comparison and ISP register trace. [07/08 feedback](../FILTERS_Plan.md#hardware-feedback-builds-07-and-08) includes the warm cartoon bookmark at 07/8, shadow noise and brightness-band observations.', '',
+    '**Position 0 = startup Normal.** Short Down advances and Up reverses. Build 11 has positions 0..20. [Build 11 test guide](filters-11-lut-edge-order/README.md) · [Build 10 test guide](filters-10-cartoon/README.md) · [Build 09 test guide](filters-09-convolution/README.md).', '',
     'Keep scene, lighting and EV/WB fixed. In 08, compare every probe with position 1, noting which hues/brightness bands change, whether effects follow an object across the screen, and whether gray/white/black, detail or noise change. In 07, compare 1/2/10/11/3 for matched LUT/color effects; 18/19 should match and 20 should be grayscale.', '');
   for (const r of results) {
     lines.push(`## ${r.build.folder}`, '', r.build.summary, '', '| Position | Effect ID | Test | What to compare |', '| ---: | --- | --- | --- |');
@@ -316,7 +317,7 @@ function main(argv) {
     args[key] = flags.has(key) ? true : argv[++i];
     check(args[key] !== undefined, `Missing value for ${key}`);
   }
-  if (args['--help']) return console.log('node tests/tools/patch_g6.js --tests [--round 1|2|3|4|5|6|7] [--force] [--dry-run] [--min-timestamp UNIX]\nnode tests/tools/patch_g6.js --input FILE --recipe JSON --output tests/binaries/FOLDER/hx330x_sdk.bin\nOptional: --cycle "01,06,19,1A,1D,27,2A" --timestamp UNIX');
+  if (args['--help']) return console.log('node tests/tools/patch_g6.js --tests [--round 1|2|3|4|5|6|7|8] [--force] [--dry-run] [--min-timestamp UNIX]\nnode tests/tools/patch_g6.js --input FILE --recipe JSON --output tests/binaries/FOLDER/hx330x_sdk.bin\nOptional: --cycle "01,06,19,1A,1D,27,2A" --timestamp UNIX');
   const input = path.resolve(args['--input'] || ORIGINAL), source = fs.readFileSync(input), full = image(source);
   const minimum = Math.max(full.readUInt32LE(0x14), Number(args['--min-timestamp'] || 0));
   check(Number.isInteger(minimum) && minimum >= 0, 'Invalid minimum timestamp.');
@@ -325,7 +326,7 @@ function main(argv) {
     check(sha(source) === SHA256, 'Filter test presets require the exact original backup.');
     const outDir = path.resolve(args['--out-dir'] || path.join(ROOT, 'tests/binaries')), builds = presets(full, Number(args['--round'] || 1));
     let latest = minimum;
-    for (const build of [1,2,3,4,5,6,7].flatMap(round=>presets(full,round))) {
+    for (const build of [1,2,3,4,5,6,7,8].flatMap(round=>presets(full,round))) {
       const file = path.join(outDir, build.folder, NAME);
       if (fs.existsSync(file)) latest = Math.max(latest, fs.readFileSync(file).readUInt32LE(0x14));
       if (builds.some(b => b.folder === build.folder)) check(args['--force'] || !fs.existsSync(file), `${file} exists; use --force.`);
@@ -339,7 +340,7 @@ function main(argv) {
     if (!args['--dry-run']) {
       for (const r of results){
         writeOutput(path.join(outDir, r.build.folder, NAME), r.data, args['--force']);
-        const guide = r.build.edge ? require('./edge_probes').guide : r.build.lutTables ? require('./cartoon_probes').guide : null;
+        const guide = r.build.guide || (r.build.edge ? require('./edge_probes').guide : r.build.lutTables ? require('./cartoon_probes').guide : null);
         if (guide) fs.writeFileSync(path.join(outDir,r.build.folder,'README.md'),guide(r.build,r.timestamp,sha(r.data)));
       }
       fs.writeFileSync(path.join(outDir, 'README.md'), catalog(outDir, source));

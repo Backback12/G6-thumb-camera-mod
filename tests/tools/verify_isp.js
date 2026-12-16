@@ -83,13 +83,25 @@ function verify(){
     assert.equal(result.spr.get(0xB100)>>>16,0xA55A);
     const changed=run(0x4E2E0,({r,spr})=>{args.forEach((v,i)=>r[3+i]=i===5?255:v);spr.set(0xB100,0xA55AFEDC);});assert.deepEqual(changed.spr,result.spr);cases+=2;
   }
+  // The common setup writer packs the sensor block and a second nine-byte
+  // template. Its upper B100 fields survive later per-filter writes.
+  for(const profile of [0x91B98,0x922D8]){
+    const result=run(0x4EA28,({r,spr})=>{
+      r[3]=0x06000000+profile+0x760;
+      spr.set(0xB100,0x8000520F);
+    });
+    assert.deepEqual([...result.spr],[
+      [0xB100,0xD555520F], [0xB12C,0xD4FFE0A0], [0xB130,0x14455555]
+    ]);
+    cases++;
+  }
   for(const mode of [1,2])for(const [value,choice] of [[128,1],[128,5],[0,1],[255,5]]){
     const result=run(0x59260,({r,store,spr})=>{r[3]=choice;r[4]=5;r[5]=16;store(global,base);store(0x020075D4,0xFFFFFFFF);store(base+0x3FC,1);store(base+0x6BC,value);store(base+0x144,mode<<20);spr.set(0xB15C,0x80808080);});
     assert.equal(result.rw(base+0x6BC),G6.digitalEv(value,choice));assert.equal(result.spr.get(0xB15C),mode===2?0x80808080:(0x80008080|(G6.digitalEv(value,choice)<<16))>>>0);cases++;
   }
   const tone=run(0x4DD54,({r,store})=>{r[3]=base;for(let i=0;i<256;i++)store(base+i*2,(i*257)&65535,2);});
   for(let i=0;i<256;i++)assert.equal(tone.rw(0x84400+i*2)&65535,(i*257)&65535);cases++;
-  console.log(`${cases} original-instruction ISP checks passed: color adaptation, saturation bits, matrix, normal edge, EV and unmasked u16 tone copy.`);
+  console.log(`${cases} original-instruction ISP checks passed: color adaptation, saturation bits, matrix, edge/setup registers, EV and unmasked u16 tone copy.`);
 }
 if(require.main===module)verify();
 module.exports={run,verify};

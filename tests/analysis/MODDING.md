@@ -12,7 +12,7 @@ Offsets are file offsets in the original `tests/original/backup1.bin`. Flash poi
 | Numeric option values | Resolver `0x49854`, lookup `0x7E564` | Timer lengths, screen/idle timeout values, wider EV steps | Below |
 | HUD and icons | Widget records `0x7E188..7E45B`; sprite bank `0xE6A9F` | Move/resize/hide widgets, swap artwork, recolor palette | [Icon map](icons.tsv), [preview](icons.png) |
 | UI text | `0x810000xx` text IDs; English block `0xD4FF3` | Replace labels with existing glyphs; expose dormant labels | [Text map](ui_text.tsv), [format](../README.md#bitmap-icons-and-ui-text) |
-| Media | Resource directory `0x9E000`, 8-byte offset/length entries | Replace existing sounds and backgrounds | [Asset offsets](assets.tsv), [replace_g6.py](../../replace_g6.py) |
+| Media | Resource directory `0x9E000`, 8-byte offset/length entries | Replace existing sounds and backgrounds | [Asset offsets](assets.tsv), [compile.py](../../compile.py) |
 
 ## Mode descriptors and cycling
 
@@ -79,7 +79,7 @@ node tests/tools/patch_g6.js --tests --round 1 --force
 node tests/tools/patch_g6.js --tests --round 4 --force --min-timestamp LAST_INSTALLED_UNIX
 ```
 
-The [binary catalog](../binaries/README.md) records timestamps and zero-based positions. Round 1 = 01..03, 2 = 04/05, 3 = 06 (14 probes), 4 = 07 (20 LUT/primary/bit probes), 5 = 08 (20 nine-control probes). All have owner feedback. Rebuilding one round preserves the others; all known files set the timestamp floor. Repeating 07 after 08 needs a newer timestamp. The visible updater checks difference; exports also follow the owner's newer-timestamp constraint. Raw feedback: [FILTERS_Plan.md](../FILTERS_Plan.md).
+The [binary catalog](../binaries/README.md) records timestamps and zero-based positions. Round 1 = 01..03, 2 = 04/05, 3 = 06, 4 = 07, 5 = 08, 6 = 09 (convolution), 7 = 10 (cartoon), 8 = 11 (LUT and edge order). Builds 01..09 and 11 have owner feedback. Rebuilding one round preserves the others. Saved test and custom builds set the timestamp floor. The visible updater checks difference. Exports also follow the owner's newer-timestamp constraint. [Hardware feedback and protocols](../FILTERS_Plan.md)
 
 The [local editor](../filter-emulator/README.md) shows simultaneous camera/chart/image pairs, reference values and LUT curves. Save JSON includes record hex and derived register fields; Copy config makes an importable delta from editor-neutral-v1. Both remain editor formats, not this helper's `--recipe`: storage offsets and enabled pointers must be allocated separately. Labels/preview assumptions do not establish unknown hardware structures or equations.
 
@@ -103,12 +103,23 @@ Quote the cycle list in PowerShell; otherwise it can parse IDs such as `1D` as n
 node tests/tools/patch_g6.js --recipe recipe.json --output tests/binaries/my-filters/hx330x_sdk.bin
 ```
 
-`--input FILE` chooses another source, `--timestamp UNIX` specifies a timestamp, and `--dry-run` validates without writing. `--min-timestamp` must be lower than the new timestamp. Existing binaries require `--force`; the source image is never overwritten. The media exporter [replace_g6.py](../../replace_g6.py) remains the separate asset workflow; these test exports follow the timestamp/tail convention requested for hardware testing.
+`--input FILE` chooses another source, `--timestamp UNIX` specifies a timestamp, and `--dry-run` validates without writing. `--min-timestamp` must be lower than the new timestamp. Existing binaries require `--force`. Personal projects use the compiler below.
 
 ## Custom projects
 
-Projects now use `custom/<unix>_<name>/`: media directly inside, JSON presets in `filters/`, output `hx330x_sdk.bin` and generated patch-map README alongside them. `replace_g6.py` uses the original backup/media cleanup, then `tools/compile_filters.js`. V0.1 placed code/data in trailing FF and passed flash LUT pointers directly; the camera later reset during filter selection. That approach is retired and its exact reset mechanism remains unproved.
+Projects use `custom/<unix>_<name>/`, with WAV files in `audio/`, JPEGs in `images/`, PNG sprites in `icons/` and JSON presets in `filters/`. Run `python compile.py "custom/<unix>_<name>"` to write `hx330x_sdk.bin` at the project root. Optional `project.json` lists filter filenames in camera order. Without it, filenames sort alphabetically. Add `--min-timestamp UNIX` when the camera already has a later build. The compiler also reads legacy root-level WAV and JPEG inputs. A file in the new subfolder is processed first, and duplicate replacements follow the normal skip prompt.
 
-V0.2 (`1795664901_connor_custom_v0.2`) keeps all seven presets/18 channel LUTs, IDs 20..26 plus Normal. Existing switch bytes `5962C..5973B` are replaced in place. Original malloc/free (`26760/2695C`) provide a checked 4,608-byte block during a custom LUT change; the bank is loaded through the existing flash-read service, three RAM tables are uploaded to the ISP, then the block is freed. Failure restores the stock LUT path; other enabled parameter stages still apply. Normal, matrix-only and cached selections allocate nothing. Fixed LUT/tone banks, boot/update prefix and trailing FF remain unchanged.
+| Area | Compiler behavior |
+| --- | --- |
+| Media | Validates stock dimensions, baseline JPEG 4:2:0, and the WAV slot's PCM format. Capacity checks use the asset after metadata cleanup. An oversized replacement can be skipped. |
+| Icons | Pillow validates static PNGs from `0.png` through `68.png`, using decimal IDs and exact stock dimensions. Stock indexed PNGs round-trip to the original sprite bytes. Other PNGs map to the shared RGB565/opacity palette, with `FE` as the transparency key. An invalid icon prompts to skip that file or cancel the build. Cancelling keeps the existing export. [Resource map](icons.tsv) · [Original icons](../../custom/original/icons/) |
+| Stock LUTs | Identical curves share a table. L2 keeps identity, and L0/L1/L3/L4 hold the first four distinct non-identity 256-byte channel curves in project order. A filter using only these slots uses the existing upload path and requires no allocation. |
+| Extra LUTs | The four directory WAVs at `9E070/A16CE/B28A6/C18A8` can supply space when replaced with shorter audio. The compiler starts on a 64-byte boundary after the RIFF end, fits each complete 256-byte table inside its original resource and tries `00001291.wav` first. JPEG slack and the trailing FF region are excluded. |
+| Mixed stock/extra RGB | The selector loads the chosen three flash tables into a checked, temporary 768-byte heap block. It uploads the tables to the ISP and frees the block. Allocation failure restores the original LUT path and the independent edge and color requests still apply. |
+| Filter records | The compiler accepts full and compact editor JSON. It uses the two original selector code ranges, deduplicates parameter records within `8164C..81773` and replaces part of the special-1F source at `8DF20` with descriptors. Up to 26 custom positions fit if record and LUT capacity permit. Fixed edge and explicit bypass compile; custom tone is unavailable while the 1F source holds descriptors. Preview settings have no effect on the output. |
 
-Source LUT bytes occupy `A83C0..A95BF`, after the shortened `00001291.wav` RIFF/PCM end `A83BC`, inside its existing resource ending `B28A6`. No source audio file or playable bytes change. Descriptors/records reuse `81614..816B7`. Tone/edge JSON compilation remains rejected; preview assumptions are never compiled. Full timestamp and single-final-FF export rules remain. [Research and validation](../FILTERS_Plan.md#v02-transient-heap-build-2026-11-26).
+Original media can fill its entire slot while filters still use the five stock tables. If the next extra curve has no full 256-byte slot, skip that preset or provide a shorter eligible WAV. The directory entries, media payloads and boot/update code are preserved apart from accepted replacements and the full Unix timestamp. Every export removes exactly the final FF byte. Test with `node --test tests/tools/compile_filters.test.js`. [Allocation evidence and hardware status](../FILTERS_Plan.md#bounded-extra-lut-storage)
+
+With Pillow installed, run `python -m unittest discover -s tests/tools -p test_compile_icons.py` to check the original project's byte round-trip, sprite replacement and invalid PNG handling.
+
+The historical `replace_g6.py` command and archives reproduce the earlier builds. V0.1 used trailing FF for code and data and experienced resets during filter selection. V0.2 put 4,608 LUT bytes after the shortened `00001291.wav` RIFF end and loaded them together during a LUT change. [V0.2 research and validation](../FILTERS_Plan.md#v02-transient-heap-build-2026-11-26)

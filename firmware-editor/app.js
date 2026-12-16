@@ -12,8 +12,8 @@ function objectURL(key,data,type){if(urls.has(key))URL.revokeObjectURL(urls.get(
 function message(e){if(e.name!=='AbortError')status(e.message||String(e),true);}
 function checkedFile(file,limit=16*1024*1024){if(file.size>limit)throw Error(`${file.name}: file is too large to inspect (${bytes(limit)} limit).`);return file;}
 async function read(file,limit){return new Uint8Array(await checkedFile(file,limit).arrayBuffer());}
-async function readMedia(asset,file){
-  const result=C.media(asset,await read(file));
+async function readMedia(asset,input){
+  const result=C.media(asset,input);
   if(asset.kind==='jpg'){const image=await createImageBitmap(new Blob([result.data],{type:'image/jpeg'}));try{if(image.width!==asset.width||image.height!==asset.height)throw Error('Decoded JPEG dimensions differ.');}finally{image.close();}}
   return result;
 }
@@ -45,7 +45,18 @@ async function decodeIcon(file,id){
   const v=new DataView(input.buffer,input.byteOffset,input.length),a=sprites[id];
   if(input.length<33||v.getUint32(16)!==a.width||v.getUint32(20)!==a.height)throw Error(`Icon ${C.hex(id)} needs exactly ${a.width}×${a.height} pixels; no resizing is performed.`);
   const image=await createImageBitmap(new Blob([input],{type:'image/png'}));
-  try{if(image.width!==a.width||image.height!==a.height)throw Error('Decoded icon dimensions differ; remove orientation metadata externally.');const canvas=document.createElement('canvas');canvas.width=a.width;canvas.height=a.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);return C.quantize(ctx.getImageData(0,0,a.width,a.height).data,colors);}finally{image.close();}
+  try{
+    if(image.width!==a.width||image.height!==a.height)throw Error('Decoded icon dimensions differ; remove orientation metadata externally.');
+    const canvas=document.createElement('canvas');canvas.width=a.width;canvas.height=a.height;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(image,0,0);
+    const rgba=ctx.getImageData(0,0,a.width,a.height).data;
+    const factory=original.subarray(a.offset,a.offset+a.length);
+    // Compare with the same canvas alpha conversion to keep factory palette indices.
+    ctx.putImageData(new ImageData(C.iconRGBA(factory,colors),a.width,a.height),0,0);
+    if(C.equal(rgba,ctx.getImageData(0,0,a.width,a.height).data))return {data:factory.slice(),mapped:0};
+    return C.quantize(rgba,colors);
+  }finally{image.close();}
 }
 function addFilterEntries(input,defaultFile='filter.json'){
   let list=Array.isArray(input)?input:Array.isArray(input?.filters)?input.filters:[input];
@@ -101,14 +112,14 @@ async function setOriginal(bytes){
 }
 $('asset').onchange=()=>renderMedia('jpg');$('sound-asset').onchange=()=>renderMedia('wav');$('icon').onchange=renderIcon;
 for(const kind of ['jpg','wav']){const fields=mediaFields(kind);
-  $(fields.input).onchange=async event=>{const file=event.target.files[0];if(!file)return;const a=C.assets.find(a=>a.name===$(fields.select).value);try{const result=await readMedia(a,file);replacements[a.name]=result.data;details[a.name]=`${file.name} · ${bytes(result.removed)} metadata/trailing data removed${a.kind==='wav'?' · samples unchanged':' · compressed scan unchanged'}`;rejected.delete(a.name);status(`Accepted ${a.name}.`);}catch(e){rejected.set(a.name,`Rejected ${file.name}: ${e.message}\nPreview shows the last accepted asset.`);message(e);}renderMedia(kind);refresh();};
+  $(fields.input).onchange=async event=>{const file=event.target.files[0];if(!file)return;const a=C.assets.find(a=>a.name===$(fields.select).value);try{const result=await readMedia(a,await read(file));replacements[a.name]=result.data;details[a.name]=`${file.name} · ${bytes(result.removed)} metadata/trailing data removed${a.kind==='wav'?' · samples unchanged':' · compressed scan unchanged'}`;rejected.delete(a.name);status(`Accepted ${a.name}.`);}catch(e){rejected.set(a.name,`Rejected ${file.name}: ${e.message}\nPreview shows the last accepted asset.`);message(e);}renderMedia(kind);refresh();};
   $(fields.reset).onclick=()=>{const name=$(fields.select).value;delete replacements[name];delete details[name];rejected.delete(name);renderMedia(kind);refresh();};
 }
 $('icon-import').onchange=async event=>{const file=event.target.files[0];if(!file)return;const id=Number($('icon').value);try{const result=await decodeIcon(file,id);iconPixels[id]=result.data;details['icon-'+id]=`${file.name} · ${result.mapped} pixels mapped to the closest palette entry · metadata discarded`;rejected.delete('icon-'+id);status(`Accepted icon ${C.hex(id)}.`);}catch(e){rejected.set('icon-'+id,`Rejected ${file.name}: ${e.message}`);message(e);}renderIcon();refresh();};
 $('icon-reset').onclick=()=>{const id=Number($('icon').value);delete iconPixels[id];delete details['icon-'+id];rejected.delete('icon-'+id);renderIcon();refresh();};
 function download(data,name,type='application/octet-stream'){const url=URL.createObjectURL(new Blob([data],{type})),link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 function png(canvas){return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('PNG encoding failed.')),'image/png'));}
-for(const type of ['original','custom'])$(type+'-icon-save').onclick=async()=>{try{download(await png($(type+'-icon')),`icon-${Number($('icon').value).toString(16).padStart(2,'0')}.png`,'image/png');}catch(e){message(e);}};
+for(const type of ['original','custom'])$(type+'-icon-save').onclick=async()=>{try{download(await png($(type+'-icon')),`${$('icon').value}.png`,'image/png');}catch(e){message(e);}};
 $('filter-import').onchange=async event=>{try{const additions=[];for(const file of Array.from(event.target.files).sort((a,b)=>a.name.localeCompare(b.name))){const text=await checkedFile(file,100000).text();additions.push(...addFilterEntries(JSON.parse(text),file.name));}filters.push(...uniqueFiles(additions));refresh();status(`Added ${additions.length} filters.`);}catch(e){message(e);}finally{event.target.value='';}};
 $('filter-paste').onclick=()=>{try{const entries=uniqueFiles(addFilterEntries(JSON.parse($('filter-json').value)));filters.push(...entries);refresh();status(`Added ${entries.length} filters.`);}catch(e){message(e);}};
 $('filters').onchange=()=>{const f=filters[Number($('filters').value)];$('filter-json').value=f?JSON.stringify(G6.compact(f.state),null,2):'';validate();};
@@ -118,18 +129,64 @@ const allConfigs=()=>JSON.stringify({filters:filters.map(f=>({file:f.file,state:
 $('filter-print').onclick=()=>{$('filter-json').value=allConfigs();};
 $('filters-copy').onclick=async()=>{try{await navigator.clipboard.writeText(allConfigs());status('Filter configs copied.');}catch{$('filter-json-panel').open=true;$('filter-json').value=allConfigs();$('filter-json').focus();$('filter-json').select();status('Copy the selected JSON text.');}};
 async function folderFiles(handle,prefix=''){
-  const list=[];for await(const entry of handle.values()){const name=prefix+entry.name;if(entry.kind==='file')list.push([name,await entry.getFile()]);else if(!prefix&&entry.name==='filters')list.push(...await folderFiles(entry,'filters/'));}return list;
+  const list=[];
+  for await(const entry of handle.values()){
+    const name=prefix+entry.name;
+    if(entry.kind==='file')list.push([name,await entry.getFile()]);
+    else if(!prefix&&['audio','images','icons','filters'].includes(entry.name))list.push(...await folderFiles(entry,name+'/'));
+  }
+  return list;
+}
+function projectIconFiles(files,manifest){
+  const organized=new Map(),legacy=new Map();
+  for(const name of files.keys()){
+    const numbered=/^icons\/([^/]+)$/i.exec(name);
+    if(numbered){
+      const id=/^(0|[1-9][0-9]?)\.png$/i.exec(numbered[1])?.[1];
+      if(id===undefined||!sprites[Number(id)])throw Error(`${name}: expected an icon filename from 0.png to ${sprites.length-1}.png.`);
+      if(organized.has(id))throw Error(`${name}: duplicate icon ID.`);
+      organized.set(id,name);
+    }
+    const old=/^icon-([0-9a-f]{2})\.png$/i.exec(name);
+    if(old)legacy.set(String(parseInt(old[1],16)),name);
+  }
+  const listed=Object.entries(manifest??Object.fromEntries(legacy));
+  const selected=new Map(listed);
+  for(const [key,name]of listed){
+    const id=Number(key);
+    if(!sprites[id]||String(id)!==key)throw Error('Invalid project icon ID.');
+    if(organized.has(key))continue;
+    C.filename(name);
+    if(!files.has(name))throw Error(`Missing project icon ${name}.`);
+  }
+  for(const [id,name]of organized)selected.set(id,name);
+  return selected;
 }
 async function loadProject(entries,name){
   if(!original)throw Error('Load the original backup first.');const files=new Map(entries),manifest=files.has('project.json')?JSON.parse(await checkedFile(files.get('project.json'),100000).text()):{};
   if(manifest.baseSha256&&manifest.baseSha256!==C.SHA256)throw Error('Project uses a different original firmware.');
   const media={},icons={},notes={};
-  for(const a of C.assets)if(files.has(a.name)){const file=files.get(a.name),result=await readMedia(a,file);media[a.name]=result.data;notes[a.name]=`${file.name} · ${bytes(result.removed)} metadata/trailing data removed`;}
+  for(const a of C.assets){
+    const file=files.get(C.projectMediaPath(a))??files.get(a.name);
+    if(!file)continue;
+    const input=await read(file),factory=rawAsset(a);
+    const extracted=a.kind==='wav'&&C.equal(input,factory.subarray(0,factory.length-8));
+    if(extracted||C.equal(input,factory)){
+      notes[a.name]=`${file.name} · factory asset`;
+      continue;
+    }
+    const result=await readMedia(a,input);
+    media[a.name]=result.data;
+    notes[a.name]=`${file.name} · ${bytes(result.removed)} metadata/trailing data removed`;
+  }
   let ordered=manifest.filters;if(ordered===undefined)ordered=[...files.keys()].filter(n=>/^filters\/[^/]+\.json$/i.test(n)).map(n=>n.slice(8)).sort();
   if(!Array.isArray(ordered)||new Set(ordered.map(n=>String(n).toLowerCase())).size!==ordered.length)throw Error('Invalid/duplicate project filter order.');
   const loaded=[];for(const n of ordered){C.filename(n);const file=files.get('filters/'+n);if(!file)throw Error(`Missing filters/${n}`);const items=addFilterEntries(JSON.parse(await checkedFile(file,100000).text()),n);if(items.length!==1)throw Error(`${n}: project filters must each contain one config.`);loaded.push({...items[0],file:n});}
-  const iconFiles=manifest.icons||Object.fromEntries([...files.keys()].filter(n=>/^icon-[0-9a-f]{2}\.png$/i.test(n)).map(n=>[String(parseInt(n.slice(5,7),16)),n]));
-  for(const [key,fileName]of Object.entries(iconFiles)){C.filename(fileName);const id=Number(key);if(!sprites[id]||String(id)!==key||!files.has(fileName))throw Error('Invalid/missing project icon.');const result=await decodeIcon(files.get(fileName),id);icons[id]=result.data;notes['icon-'+id]=`${fileName} · ${result.mapped} pixels mapped to the palette`;}
+  for(const [key,fileName]of projectIconFiles(files,manifest.icons)){
+    const result=await decodeIcon(files.get(fileName),Number(key));
+    icons[key]=result.data;
+    notes['icon-'+key]=`${fileName} · ${result.mapped} pixels mapped to the palette`;
+  }
   let stamp=0;if(files.has('hx330x_sdk.bin')){const file=files.get('hx330x_sdk.bin');if(![C.SIZE,C.SIZE-1].includes(file.size))throw Error('Unexpected project .bin size.');const header=new Uint8Array(await file.slice(0,24).arrayBuffer());if(String.fromCharCode(...header.slice(4,8))!=='BLDR')throw Error('Project binary lacks BLDR header.');stamp=C.u32(header,0x14);}
   replacements=media;iconPixels=icons;filters=loaded;details=notes;rejected.clear();lastTimestamp=Math.max(lastTimestamp,stamp);
   $('project-name').value=manifest.name||name.replace(/^\d+[-_]/,'');$('minimum-time').value=Math.max(minimum(),stamp);$('filter-json').value='';
@@ -143,9 +200,21 @@ $('backup').onchange=async event=>{try{const f=event.target.files[0];if(f)await 
 $('project-name').oninput=validate;$('minimum-time').oninput=validate;
 function build(){return C.compile(original,{replacements,iconPixels,filters,timestamp:now(),minTimestamp:minimum()});}
 async function projectEntries(result,folder){
-  const entries=[],manifest={schema:'g6-project-v1',name:cleanProjectName(),timestamp:result.timestamp,baseSha256:C.SHA256,filters:filters.map(f=>f.file),icons:{},media:Object.keys(replacements)};
-  for(const [name,data]of Object.entries(replacements))entries.push({name,data});
-  for(const [id,pixels]of Object.entries(iconPixels)){const canvas=document.createElement('canvas');drawIcon(canvas,Number(id),pixels);const name=`icon-${Number(id).toString(16).padStart(2,'0')}.png`;entries.push({name,data:new Uint8Array(await (await png(canvas)).arrayBuffer())});manifest.icons[id]=name;}
+  const entries=[],manifest={schema:'g6-project-v1',name:cleanProjectName(),timestamp:result.timestamp,baseSha256:C.SHA256,filters:filters.map(f=>f.file),icons:{},media:[]};
+  for(const asset of C.assets){
+    const data=replacements[asset.name];
+    if(!data)continue;
+    const name=C.projectMediaPath(asset);
+    entries.push({name,data});
+    manifest.media.push(name);
+  }
+  for(const [id,pixels]of Object.entries(iconPixels)){
+    const canvas=document.createElement('canvas');
+    drawIcon(canvas,Number(id),pixels);
+    const name=`icons/${id}.png`;
+    entries.push({name,data:new Uint8Array(await (await png(canvas)).arrayBuffer())});
+    manifest.icons[id]=name;
+  }
   for(const f of filters)entries.push({name:'filters/'+f.file,data:JSON.stringify(G6.compact(f.state),null,2)+'\n'});
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',result.data)),v=>v.toString(16).padStart(2,'0')).join('');
   const table=['| Position | File | ID |','| --- | --- | --- |','| 0 | Normal | 00 |',...result.filters.map((f,i)=>`| ${i+1} | ${f.file.replaceAll('|','\\|')} | ${C.hex(f.id)} |`)];

@@ -12,7 +12,7 @@ All analysis uses `original/backup1.bin`, 1,048,576 bytes with SHA-256 `278551ea
 | --- | --- |
 | Embedded media and artwork | All 5 recovered WAVs and 5 JPEGs have offsets and lengths. All 69 sprites have dimensions, pixel offsets and a shared palette. The icon index records a UI use for 29 sprites and leaves that field blank for 40. [Media inventory](analysis/assets.tsv) · [Icon inventory](analysis/icons.tsv) |
 | Menus and settings | All 18 settings definitions are mapped. All 160 English-block text records are indexed, including 13 language-name records that still contain placeholder glyphs. [Settings layout](analysis/MODDING.md#settings-are-data-driven) · [English text index](analysis/ui_text.tsv) |
-| Stock filter selection | The cycle table and both wrap points are mapped. Normal plus 26 table entries gives 27 positions and 25 distinct parameter combinations. The selector tables and parameter writers are identified. All eight experimental filter builds have owner feedback. [Stock filter map](FILTERS.md) · [Build catalog](binaries/README.md) |
+| Stock filter selection | The cycle table and both wrap points are mapped. Normal plus 26 table entries gives 27 positions and 25 distinct parameter combinations. The selector tables and parameter writers are identified. Builds 01..09 and 11 have owner feedback. [Stock filter map](FILTERS.md) · [Build catalog](binaries/README.md) |
 
 ### Partial coverage and open questions
 
@@ -47,9 +47,10 @@ For each subsequent audit, report **classified bytes / image bytes**, **reviewed
 
 - The static [firmware editor](../firmware-editor/README.md) supports media/icon replacement, project folders, filter imports, WAV allocation and heap estimates. Uses existing code/data/WAV slots; exports stop at the original 26-custom-filter cycle limit or when no clean WAV space remains. Boot/update and trailing regions stay unchanged except the timestamp header. Icon replacement retains the shared palette and original dimensions.
 
-- `node tests/tools/patch_g6.js --tests --round 5 --force` repeats build 08 (Normal + 20 color-band probes) with a newer timestamp, preserving 01..07. All eight builds now have feedback; no new LUT-only batch is planned. See [analysis/MODDING.md](analysis/MODDING.md).
+- `node tests/tools/patch_g6.js --tests --round 8 --force` repeats build 11 with a newer timestamp. It compares the spatial response as a single LUT boundary moves along a smooth ramp. [Build 11 test guide](binaries/filters-11-lut-edge-order/README.md)
+- `python compile.py "custom/<project>"` compiles project media, icon PNGs and filter JSON, including fixed edge and bypass. Extra LUT tables fit only after the declared audio end of shortened WAVs with original directory extents. [Project format and storage](analysis/MODDING.md#custom-projects)
 - `node tests/filter-emulator/server.js` opens the dependency-free [filter editor](filter-emulator/README.md) at `http://127.0.0.1:8787`: six previews, bordered parameter sections, folder browsing/Save/Save As, comparisons, bit fields, curves and JSON copy/download. Unknown meanings are italicized; ISP equations remain approximate.
-- `node tests/tools/verify_isp.js` executes focused original OpenRISC instructions to check color adaptation/packing, factory matrices, Normal edge controls, EV and unmasked tone copying. It writes no files and does not emulate ISP pixels.
+- `node tests/tools/verify_isp.js` executes focused original OpenRISC instructions to check color adaptation/packing, factory matrices, edge controls and shared ISP setup registers, EV and unmasked tone copying.
 
 - `python3 tests/tools/survey.py` produces the header, string, entropy, pointer, media and filter tables in `analysis/` (requires Pillow).
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tests/tools/extract_ui.ps1` produces `analysis/icons.png`, `icons.tsv` and `ui_text.tsv` from the original (Windows/System.Drawing; no firmware writes).
@@ -92,6 +93,8 @@ The `key` driver is registered at `0x836C`: init `0x14EB4`, control `0x15100`. P
 | Up `15`; rotation event `1E` | Photo `0x46980` and video `0x48390` decrement filters on initial `15`; settings `0x3C758` navigates the other way. Global `1E -> 0x4031C` toggles rotation. The physical Up-hold association fits the owner's observation; its low-level key mapping is not yet recovered. |
 | Photo/select `14` | Photo `0x46F98` captures on initial event. Video `0x486D4` calls start `0x47E14` or stop `0x47EB0`. Settings `0x3C79C` selects the current option. |
 | Menu tap `18`; hold `17` | Photo `0x46948` and video `0x48720` call mode cycler `0x3FC80` on tap (video guards recording). Hold event `17` reaches photo `0x46BCC` / video `0x48764`, opening settings through `0x494EC`. Owner confirms Menu hold opens settings. |
+
+Photo and Video app callbacks reach the same filter cycle and sensor property. The Photo lifecycle callbacks at `0x46128/0x46184` and Video callbacks at `0x47A24/0x47F60` call the Normal reset path. Re-select a filter after switching apps when making a photo/video comparison. [Build 11 capture protocol](binaries/filters-11-lut-edge-order/README.md)
 
 **Input origin:** boot defaults at file `0x1384` configure ADC channel 3 on port 0/mask `8000`, three resistor records at `0x139C/13A8/13B4` (`0/10000/51000`, tolerance 40), and a separate active-high power input on port 0/mask `4000`. The records map short/long codes `14/14`, `16/16`, `18/17`; power generates `19/1A`. These defaults do **not** explain all five physical buttons or the Up-to-`1E` conversion. Runtime configuration/another event source still needs tracing; no Up GPIO assignment is claimed. Driver debounce and repeat counters are visible at `0x15240..0x153B4`; do not equate three repeats with three separate clicks.
 
@@ -161,7 +164,7 @@ Photo light handler `0x46C20` explicitly selects `26` for off, `27` for on and `
 
 These labels are **glyph-index sequences**, not searchable ASCII strings. Resource 10 at `0xCA653` supplies 842 shared 1-bit glyphs; its records contain `u16 width, u16 height, u32 relative_pixel_offset`, starting after an 8-byte header. Rows use `ceil(width/8)` bytes, most-significant bit first. English decoding was checked by rendering original glyphs for English, Off, On, Resolution, White Balance and EV. Separate built-in ASCII fonts have pointer tables at `0x6BC2C` (6x16), `0x6C4FC` (9x16) and `0x6D3AC` (16x32), traced through `0x2F57C`. No standalone ASCII-art icon set was found; symbols such as HD, Hz and TF are already drawn into bitmap sprites.
 
-For an in-place icon replacement, preserve its dimensions and byte count and use the existing palette. Changing a shared sprite changes every widget using it; changing a particular widget's resource ID can target only that occurrence. No firmware patches were applied.
+The original project contains 69 indexed PNGs, named by decimal sprite ID. Use `compile.py` with Pillow to replace sprites at their original dimensions. The compiler writes the pixel index span and uses the existing shared palette. Changing a shared sprite changes every widget using it. [Original sprites](../custom/original/icons/) · [Compiler workflow](analysis/MODDING.md#custom-projects)
 
 ## Further mod structures and test exports
 

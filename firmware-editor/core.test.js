@@ -39,7 +39,10 @@ test('RAM exhaustion and out-of-range allocator result skip copying, leave other
 });
 test('v0.2 project: same 18 LUT tables, full WAV samples, no added tail or boot modifications',()=>{
   const directory=path.join(__dirname,'../custom/1795664901_connor_custom_v0.2'),project=JSON.parse(fs.readFileSync(path.join(directory,'project.json'))),filters=project.filters.map(file=>({file,state:JSON.parse(fs.readFileSync(path.join(directory,'filters',file)))})),replacements={};
-  for(const a of C.assets)if(fs.existsSync(path.join(directory,a.name)))replacements[a.name]=fs.readFileSync(path.join(directory,a.name));
+  for(const a of C.assets){
+    const file=path.join(directory,C.projectMediaPath(a));
+    if(fs.existsSync(file))replacements[a.name]=fs.readFileSync(file);
+  }
   const result=C.compile(original,{timestamp,filters,replacements}),m=machine(result.data);assert.equal(result.storage.bankBytes,4608);
   for(let i=0;i<filters.length;i++){const state=G6.validate(filters[i].state),r=m.apply(result.filters[i].id);for(let c=0;c<3;c++)assert.deepEqual(Array.from({length:256},(_,j)=>r.rb(0x84600+c*512+j)),state.enabled.lut?state.lut[c]:Array.from({length:256},(_,j)=>j));m.check();}
   const cleaned=C.media(C.wavSlot,replacements['00001291.wav']);assert.equal(cleaned.frames,13921);assert.equal(cleaned.data.length,27886);

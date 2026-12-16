@@ -8,16 +8,25 @@ Processor is HX3302B, flash chip is P25Q80H.
 
 # Usage
 
-Ensure custom sizes are less than the original file sizes
+Keep replacement assets within their original file sizes after metadata cleanup.
 
-Custom releases now use `custom/<unix>_<project_name>/`, with replacement WAV/JPG files directly inside and JSON presets in `filters/`. Build with `python replace_g6.py --project "custom/1795664901_connor_custom_v0.2"` (Python standard library + Node; no packages). The project receives `hx330x_sdk.bin` and a README with timestamp, filter positions and patch map. V0.2 uses checked temporary heap storage for all 18 channel LUTs; v0.1 is preserved as a failed experiment. Original backup/extracted assets are unchanged. Experimental builds are under [tests/binaries](tests/binaries/README.md).
+Custom projects use `custom/<unix>_<project_name>/`. Put WAVs in `audio/`, JPEGs in `images/`, icon PNGs in `icons/` and filter JSON in `filters/`. An optional `project.json` lists filter filenames in camera order. Find the factory files in [custom/original](custom/original/).
+
+```powershell
+python compile.py "custom/<unix>_<project_name>"
+```
+
+The Python compiler writes `hx330x_sdk.bin` at the project root. For PNG icons, install Pillow with `python -m pip install Pillow`. Use the decimal sprite ID as the filename, from `0.png` through `68.png`, and match the dimensions of the original PNG. If validation fails, the compiler reports the error and asks whether to use the factory icon and continue. [Icon dimensions and IDs](tests/analysis/icons.tsv)
+
+The compiler accepts matrix, saturation, color, RGB LUTs, fixed 5×5 kernels and explicit edge bypass. There are five stock channel-table slots, including identity. Extra distinct tables fit after the RIFF end of shortened, directory-backed WAVs. The compiler asks whether to skip media and filters that exceed their allocated capacity. [Compiler and storage details](tests/analysis/MODDING.md#custom-projects)
+
+Experimental builds are under [tests/binaries](tests/binaries/README.md), including the [LUT and convolution order test](tests/binaries/filters-11-lut-edge-order/README.md).
 
 
 # Custom .wav
-* Sample Size
-* Bit
-* Mono
-* Fill in rest options
+* PCM, 16-bit mono
+* 22,050 Hz for `00001291.wav`, 16,000 Hz for the other four WAVs
+* Maximum playable length is reported per slot by `compile.py` and listed in the [asset inventory](tests/analysis/assets.tsv).
 
 # Custom Boot Images
 ## Exporting from GIMP

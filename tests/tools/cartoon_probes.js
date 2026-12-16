@@ -154,4 +154,4 @@ Rebuild with \`node tests/tools/patch_g6.js --tests --round 7 --force\`. Add \`-
 `;
 }
 
-module.exports = { build, guide };
+module.exports = { build, guide, lutDispatch };

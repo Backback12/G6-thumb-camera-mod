@@ -54,9 +54,20 @@ function refreshComparisons(){
 function changed(){
   $('name').value=state.name;$('json').value=JSON.stringify({...state,record_hex:G6.records(state),register_bits:G6.registers(state),edge_request:G6.edgeRequest(state),adaptive_color:{assumed_histogram_mean:assumedMean,...G6.adaptiveColor(state.color,assumedMean)}},null,2);
   const observation=$('preset-observation');observation.hidden=!activePreset?.hardware;
-  if(activePreset?.hardware){const edited=fingerprint(state)!==activePreset.fingerprint;observation.dataset.edited=String(edited);observation.textContent=`Hardware ${activePreset.key} (live + saved photos): ${activePreset.hardware}${edited?' Edited values: this observation applies to the original test recipe.':''}`;}
+  if(activePreset?.hardware){
+    const edited=fingerprint(state)!==activePreset.fingerprint;
+    const source=activePreset.hardwareSource??'camera observations';
+    observation.dataset.edited=String(edited);
+    observation.textContent=`Hardware ${activePreset.key} (${source}). ${activePreset.hardware}${edited?' This observation describes the original recipe.':''}`;
+  }
   const request=G6.edgeRequest(state),model=state.preview.kernelModel;
-  $('kernel-preview-status').textContent=request.mode==='fixed'?`Kernel inspection: ${model==='none'?'off':model==='sum'?'legacy A+B':model==='bank-a'?'bank A':'bank B'}. Ordinary signed convolution only; not the camera's full edge response. T/U/V are stored, not simulated.`:request.mode==='bypass'?'Explicit edge bypass requested. Other enabled stages still preview.':'Normal/baseline edge is not simulated.';
+  const order=state.preview.order,kernelActive=request.mode==='fixed'&&model!=='none',compareOrder=kernelActive&&state.enabled.lut;
+  const lutFirst=order.indexOf('lut')<order.indexOf('edge');
+  $('lut-first').disabled=$('edge-first').disabled=!compareOrder;
+  $('lut-first').setAttribute('aria-pressed',String(compareOrder&&lutFirst));
+  $('edge-first').setAttribute('aria-pressed',String(compareOrder&&!lutFirst));
+  const orderNote=compareOrder?` Preview order ${lutFirst?'LUT → edge':'edge → LUT'}. Build 11 showed edges at LUT seams. The ASIC order is unresolved.`:'';
+  $('kernel-preview-status').textContent=request.mode==='fixed'?`Kernel inspection: ${model==='none'?'off':model==='sum'?'legacy A+B':model==='bank-a'?'bank A':'bank B'}. Ordinary signed convolution only; T/U/V are stored.${orderNote}`:request.mode==='bypass'?'Explicit edge bypass requested. Other enabled stages still preview.':'Normal/baseline edge is not simulated.';
   refreshComparisons();Object.values(slots).forEach(renderSlot);library?.update();
 }
 function control(parent,label,min,max,value,set,path=null,unknown=false){
@@ -153,14 +164,14 @@ function buildControls(){
   for(let c=0;c<3;c++)tableEditor(box,`${'RGB'[c]} LUT`,['lut',c],()=>state.lut[c],v=>state.lut[c]=v,256,255,[['Identity',()=>Array.from({length:256},(_,i)=>i)],['Invert',()=>Array.from({length:256},(_,i)=>255-i)],['Four levels',()=>Array.from({length:256},(_,i)=>85*Math.floor(i/64))],['Lift shadows',()=>Array.from({length:256},(_,i)=>Math.round(Math.sqrt(256*i)))]]);
   box=section('tone','Tone table: u16 copy, observed range 0..1023','Firmware copies all 16 bits; a hardware 10-bit mask is not proved. Curve scale starts at 1023 and expands for larger raw values. RGB/luma domain and interpolation remain unresolved; choose the illustrative domain under Preview assumptions.');
   tableEditor(box,'Tone',['tone'],()=>state.tone,v=>state.tone=v,256,65535,[['Linear 4*x',()=>Array.from({length:256},(_,i)=>4*i)]],true,1023);
-  box=section('edge','5×5 spatial banks / edge controls','Build 09 confirms LUT + edge coexistence and different A/B roles. A center-only or weighted-box bank still gave edges; two zero banks retained faint color. Plain A+B convolution is not a complete ISP model. Record rows are shown below; 09/17–18 responded opposite the simple screen-axis prediction. Signed arithmetic, scale and axes remain hypotheses.',false);
+  box=section('edge','5×5 spatial banks / edge controls','With the tested perimeter kernel, bank A often drove dark and bright flats toward white. Bank B kept the flat LUT gray and added white outlines with identity or split RGB. Presets 11/3 and 11/18 use bank B with bank A zero. The screen axes and pixel arithmetic remain open.',false);
   const modeRow=document.createElement('p'),mode=document.createElement('select');mode.setAttribute('aria-label','Edge stage request');for(const [value,label]of [['baseline','Normal / baseline (no override)'],['bypass','Explicit bypass (gate clear)'],['fixed','Fixed kernels (gate set)']])mode.add(new Option(label,value));mode.value=G6.edgeRequest(state).mode;mode.onchange=()=>{state.enabled.edge=mode.value==='fixed';state.edgeBypass=mode.value==='bypass';changed();};modeRow.append('Request ',mode);box.append(modeRow);
   const display=document.createElement('label'),signed=document.createElement('input');signed.type='checkbox';signed.checked=kernelSigned;signed.id='kernel-signed';signed.onchange=()=>{kernelSigned=signed.checked;refreshComparisons();};display.append(signed,' Signed display −32…31 (interpretation); unchecked = raw 6-bit 0…63');box.append(display);
   const swap=document.createElement('p');for(const [title,fn]of [['Copy A → B',()=>state.kernels[1]=state.kernels[0].slice()],['Copy B → A',()=>state.kernels[0]=state.kernels[1].slice()],['Swap banks',()=>[state.kernels[0],state.kernels[1]]=[state.kernels[1],state.kernels[0]]]]){const b=document.createElement('button');b.textContent=title;b.onclick=()=>{fn();changed();};swap.append(b);}box.append(swap);
   kernelEditor(box,0);kernelEditor(box,1);
   const edgeNote=document.createElement('p');edgeNote.id='normal-edge-note';edgeNote.className='note';box.append(edgeNote);
   state.edgeControl.forEach((v,i)=>control(box,['T · weak-detail cutoff?','U · response / scale?','V · opaque control bits'][i],0,[63,7,15][i],v,n=>state.edgeControl[i]=n,['edgeControl',i],true));
-  const edgeLimits=document.createElement('p');edgeLimits.className='note';edgeLimits.textContent='T=20/40 suppressed noise then weak lines. U=0/7 changed noise/edge response; V=0 and 15 looked similar in 09/22–24. Exact equations are unknown; T/U/V are not simulated. A zero bank is not a bypass; NULL pointers select Normal templates. JSON editing is supported; firmware compilers still reject fixed-edge and explicit-bypass export.';box.append(edgeLimits);
+  const edgeLimits=document.createElement('p');edgeLimits.className='note';edgeLimits.textContent='In build 09, T=20 reduced noise and T=40 suppressed weak lines. U changed noise and line visibility. V=0 and 15 looked similar. The firmware uses the same stage gate for both banks. The preview stores T/U/V and approximates the entered taps. Use compile.py for fixed-edge and explicit-bypass firmware export.';box.append(edgeLimits);
   $('assumptions').replaceChildren();for(const [key,title,min,max] of [['saturationUnity','Saturation unity',1,31],['contrastPivot','Contrast pivot',0,255],['hueSpan','Hue span (degrees)',0,360],['kernelDivisor','Kernel divisor',1,1024],['kernelBias','Kernel bias',-255,255]])control($('assumptions'),title,min,max,state.preview[key],v=>state.preview[key]=v,['preview',key],true);
   $('offset-model').value=state.preview.offsets;$('unknown-model').checked=state.preview.colorUnknown;$('tone-model').value=state.preview.toneDomain;$('kernel-model').value=state.preview.kernelModel;$('kernel-axes').value=state.preview.kernelAxes;$('order').value=state.preview.order.join(',');editor.scrollTop=scroll;
 }
@@ -198,7 +209,16 @@ $('preset').onchange=()=>{if(library&&!library.detach()){$('preset').value='';re
 $('reset').onclick=()=>{if(library&&!library.detach())return;$('preset').value='';load(G6.defaults());};$('name').oninput=()=>{state.name=$('name').value.slice(0,200);changed();};
 $('reference').onchange=refreshComparisons;$('offset-model').onchange=()=>{state.preview.offsets=$('offset-model').value;changed();};$('unknown-model').onchange=()=>{state.preview.colorUnknown=$('unknown-model').checked;changed();};
 $('tone-model').onchange=()=>{state.preview.toneDomain=$('tone-model').value;changed();};$('show-bits').onchange=()=>editor.classList.toggle('bits-off',!$('show-bits').checked);
-$('apply-order').onclick=()=>{try{load({...state,preview:{...state.preview,order:$('order').value.split(',').map(v=>v.trim())}});status('Preview order updated.');}catch(e){status(e.message);}};
+function setOrder(order){
+  state=G6.validate({...state,preview:{...state.preview,order}});
+  $('order').value=state.preview.order.join(',');changed();status('Preview order updated.');
+}
+$('apply-order').onclick=()=>{try{setOrder($('order').value.split(',').map(v=>v.trim()));}catch(e){status(e.message);}};
+for(const [id,lutFirst]of [['lut-first',true],['edge-first',false]])$(id).onclick=()=>{
+  const order=state.preview.order.filter(stage=>stage!=='edge');
+  order.splice(order.indexOf('lut')+Number(lutFirst),0,'edge');
+  setOrder(order);
+};
 $('save').onclick=()=>{const url=URL.createObjectURL(new Blob([$('json').value],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=(state.name.replace(/[^a-z0-9_-]/gi,'_')||'filter')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('copy').onclick=async()=>{const text=JSON.stringify(G6.compact(state));try{await navigator.clipboard.writeText(text);$('copy-fallback').hidden=true;status('Compact config copied; it contains changes from editor-neutral-v1 and can be loaded as JSON.');}catch{$('copy-fallback').hidden=false;$('copy-fallback').value=text;$('copy-fallback').focus();$('copy-fallback').select();status('Clipboard unavailable; config selected above. Press Ctrl+C (or Copy).');}};
 $('load').onchange=async()=>{try{const f=$('load').files[0];if(!f)return;const parsed=await G6Files.read(f);if(library&&!library.detach())return;load(parsed.state);$('preset').value='';status('Config loaded.');}catch(e){status(`JSON: ${e.message}`);}finally{$('load').value='';}};

@@ -19,6 +19,7 @@
   const hex=n=>'0x'+n.toString(16).toUpperCase();
   const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
   const fromHex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
+  const projectMediaPath=asset=>`${asset.kind==='wav'?'audio':'images'}/${asset.name}`;
   function filename(name){check(typeof name==='string'&&name.length>0&&name.length<=100&&!/[<>:"/\\|?*\x00-\x1F]/.test(name)&&!/[. ]$/.test(name)&&!/^\./.test(name)&&!/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name),'Use a plain, portable filename without paths.');return name;}
   function wav(input){
     const b=new Uint8Array(input);check(b.length>=44&&ascii(b,0,4)==='RIFF'&&ascii(b,8,4)==='WAVE','Expected a RIFF/WAVE PCM file.');
@@ -142,6 +143,6 @@
     }
     const directory=concat(central),end=new Uint8Array(22),e=view(end);e.setUint32(0,0x06054B50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,directory.length,true);e.setUint32(16,offset,true);return concat([...locals,directory,end]);
   }
-  const api={SIZE,SHA256,assets,wavSlot,compile,wav,jpg,media,icons,palette,iconRGBA,quantize,zip,filename,u32,word,hex,equal};
+  const api={SIZE,SHA256,assets,wavSlot,compile,wav,jpg,media,projectMediaPath,icons,palette,iconRGBA,quantize,zip,filename,u32,word,hex,equal};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.G6Firmware=api;
 })(typeof globalThis==='undefined'?this:globalThis);

@@ -147,3 +147,61 @@ test('build 10 limits changes to the original filter slots and timestamp', () =>
   assert.equal(cartoon.lutCodeBytes, 76);
   assert.equal(cartoon.edgeCodeBytes, 96);
 });
+
+test('build 11 isolates LUT thresholds and writes both banks and all channel tables in both directions', () => {
+  const [recipe] = presets(source, 8);
+  const saved = fs.readFileSync(path.join(__dirname, '../binaries', recipe.folder, 'hx330x_sdk.bin'));
+  assert.deepEqual(patchImage(source, recipe.patches, saved.readUInt32LE(20)), saved);
+  const probes = recipe.filters, channels = [0x84600, 0x84800, 0x84A00];
+  const kernel = name => [...saved.subarray(recipe.kernels[name], recipe.kernels[name] + 25)];
+  const sample = (position, input) => probes[position].slots.map(slot => recipe.lutTables[slot][input]);
+  assert.deepEqual([95,96,159,160].map(x=>sample(16,x)), [[32,32,95],[208,32,96],[208,32,159],[208,208,160]]);
+  assert.deepEqual([95,96].map(x=>sample(10,x)), [[208,208,208],[32,32,32]]);
+  const setup = run(0x4EA28, ({r})=>{r[3]=0x06000000+0x91B98+0x760;});
+  const rowRegisters = Array.from({length:10},(_,i)=>0xB104+4*i);
+  for (const position of [1,4,7,10,13,16]) {
+    for (const offset of [1,2]) {
+      assert.deepEqual(probes[position].slots, probes[position+offset].slots);
+      assert.deepEqual(probes[position].control, probes[position+offset].control);
+    }
+    const [bankA, bankB] = [1,2].map(offset=>{
+      const device=fixture(saved);
+      for(const [register,value] of setup.spr)device.registers.set(register,value);
+      return device.apply(probes[position+offset].id);
+    });
+    assert.deepEqual([...bankA.spr.keys()], [...bankB.spr.keys()]);
+    assert.deepEqual([...bankA.spr.keys()].filter(register=>bankA.spr.get(register)!==bankB.spr.get(register)), rowRegisters);
+    assert.equal(bankA.spr.get(0xB100), 0x5555520F);
+    assert.equal(bankA.spr.get(0xB004)&0x800, 0x800);
+    assert.equal(bankA.rw(base+0x144), bankB.rw(base+0x144));
+  }
+  for (const direction of [1,2]) {
+    const {apply} = fixture(saved);
+    let index = -1;
+    for (let step = 0; step < probes.length; step++) {
+      let id;
+      const result = run(0x398E4, ({r,store}) => {
+        r[3] = direction;
+        store(0x02012508,index);
+      }, {image:saved,hooks:{[0xA9D8]:({r})=>{id=r[5];}}});
+      index = result.rw(0x02012508)|0;
+      const expected = direction===1 ? (step+1)%probes.length : probes.length-step-1, probe = probes[expected];
+      assert.equal(index+1,expected);
+      assert.equal(id,probe.id);
+      const applied = apply(id);
+      checkStages(applied,probe,saved);
+      channels.forEach((address,i) => {
+        const table = Buffer.from(Array.from({length:256},(_,x)=>applied.rb(address+x)));
+        assert.deepEqual(table,recipe.lutTables[probe.slots?.[i]??2]);
+      });
+      if (id) {
+        checkKernels(applied,kernel(probe.a),kernel(probe.b),probe.control);
+        assert.equal((applied.rw(base+0x144)>>>16)&3,1);
+        assert.equal((applied.rw(base+0x144)>>>22)&3,probe.mode);
+        assert.equal((applied.spr.get(0xB004)>>>11)&1,probe.mode);
+      }
+    }
+  }
+  const regions = [[20,24],[0x39940,0x39944],[0x39968,0x3996C],[0x5962C,0x5973C],[0x59A1C,0x59A94],[0x7C504,0x7C51E],[0x813D8,0x81614],[0x8DF20,0x8E060],[0x8E120,0x8E420],[0x8E520,0x8E620]];
+  for(let i=0;i<saved.length;i++)if(saved[i]!==source[i])assert(regions.some(([start,end])=>i>=start&&i<end),`Unexpected change ${i.toString(16)}`);
+});

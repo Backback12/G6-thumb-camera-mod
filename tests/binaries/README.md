@@ -1,6 +1,6 @@
 # Firmware test builds
 
-Builds **01..09 have owner feedback**. Build 10 tests cartoon lines, limited palettes, blue and yellow tones, and ways to suppress white areas. Build 09 confirms live/saved LUT + edge coexistence and distinct spatial-bank roles. Bookmarks include 09/9 bold primaries and 09/14 white-edge overlay. Rebuild older files with a newer timestamp before switching back.
+Builds **01..09 and 11 have owner feedback**. Build 10 tests cartoon palettes and outlines. Build 11 reported broad whitening with bank A and white outlines with bank B. Bookmarks include 09/9 bold primaries, 09/14 white-edge overlay, 11/3 white outlines and 11/18 RGB split with white seams. Rebuild older files with a newer timestamp before switching back.
 
 Source: original backup, SHA-256 `278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6babd15d194a41e286184`. New files are **1,048,575 bytes**: full little-endian Unix timestamp at `0x14..0x17`, then exactly one final `FF` removed. Asset bytes are original.
 
@@ -19,12 +19,13 @@ Source: original backup, SHA-256 `278551ea79d1485115e52d2e4e2ad49ce8aa616bedd6ba
 | [filters-08-nine-controls](filters-08-nine-controls/hx330x_sdk.bin) | 1795496042 | 2026-11-24T04:54:02.000Z | Nine brightness-adapted color controls; Normal + 20 test filters. |
 | [filters-09-convolution](filters-09-convolution/hx330x_sdk.bin) | 1795928531 | 2026-11-29T05:02:11.000Z | Convolution, controls and stage combinations; Normal + 26 test filters. |
 | [filters-10-cartoon](filters-10-cartoon/hx330x_sdk.bin) | 1796010700 | 2026-11-30T03:51:40.000Z | Cartoon palettes, line art and highlight control; Normal + 24 test filters. |
+| [filters-11-lut-edge-order](filters-11-lut-edge-order/hx330x_sdk.bin) | 1797350766 | 2026-12-15T16:06:06.000Z | LUT and convolution order controls; Normal + 20 test filters. |
 
-Rebuild 10 with `node tests/tools/patch_g6.js --tests --round 7 --force`. Rounds 6/5/4 make builds 09/08/07 respectively. Earlier rounds 1/2/3 make 01..03, 04/05 and 06. Add `--min-timestamp NUMBER` when needed. Saved test and custom binaries supply the timestamp floor.
+Rebuild 11 with `node tests/tools/patch_g6.js --tests --round 8 --force`. Rounds 7/6/5/4 make builds 10/09/08/07 respectively. Earlier rounds 1/2/3 make 01..03, 04/05 and 06. Add `--min-timestamp NUMBER` when needed. Saved test and custom binaries supply the timestamp floor.
 
-Latest [07/08 feedback](../FILTERS_Plan.md#hardware-feedback-builds-07-and-08): 07/8 is the preferred cartoon bookmark (replaces 07/7). Build-08 shadow noise and brightness-band observations are diagnostic notes. Original 04/7 was unobserved; the same offsets were later tested at 06/7.
+[Build 11 feedback](../FILTERS_Plan.md#hardware-feedback-build-11) includes the flat-LUT A/B comparison and ISP register trace. [07/08 feedback](../FILTERS_Plan.md#hardware-feedback-builds-07-and-08) includes the warm cartoon bookmark at 07/8, shadow noise and brightness-band observations.
 
-**Position 0 = startup Normal.** Short Down advances and Up reverses. Build 10 has positions 0..24. [Build 10 test guide](filters-10-cartoon/README.md) · [Build 09 test guide](filters-09-convolution/README.md).
+**Position 0 = startup Normal.** Short Down advances and Up reverses. Build 11 has positions 0..20. [Build 11 test guide](filters-11-lut-edge-order/README.md) · [Build 10 test guide](filters-10-cartoon/README.md) · [Build 09 test guide](filters-09-convolution/README.md).
 
 Keep scene, lighting and EV/WB fixed. In 08, compare every probe with position 1, noting which hues/brightness bands change, whether effects follow an object across the screen, and whether gray/white/black, detail or noise change. In 07, compare 1/2/10/11/3 for matched LUT/color effects; 18/19 should match and 20 should be grayscale.
 
@@ -266,6 +267,36 @@ Normal + 24 looks. Matched posterized and capped palettes, sparse RGB and bright
 | 24 | `05` | Brick/cyan / narrow A | Compare with 23 and with blue/yellow ink in 19. |
 
 SHA-256: `fb27b3138526403bc2f2fd14b1aeccfbd5e111db199f664d577c35ac920cb25b`.
+
+## filters-11-lut-edge-order
+
+Normal + 20 probes. Compare identity, movable and reversed LUT steps, flat output and independent channel steps with bypass, A, B or both banks.
+
+| Position | Effect ID | Test | What to compare |
+| ---: | --- | --- | --- |
+| 0 | `00` | Normal | Original adaptive color and edge behavior. |
+| 1 | `19` | Identity / bypass | Look for lines at scene edges and any response on the smooth ramp. |
+| 2 | `1A` | Identity / A only | Look for lines at scene edges and any response on the smooth ramp. |
+| 3 | `1B` | Identity / B only | Look for lines at scene edges and any response on the smooth ramp. |
+| 4 | `1C` | Step at 96 / bypass | The LUT creates a jump from 32 to 208. Compare its seam, nearby halo and flat fills. |
+| 5 | `1D` | Step at 96 / A only | The LUT creates a jump from 32 to 208. Compare its seam, nearby halo and flat fills. |
+| 6 | `1E` | Step at 96 / B only | The LUT creates a jump from 32 to 208. Compare its seam, nearby halo and flat fills. |
+| 7 | `20` | Step at 160 / bypass | Same output levels as the 96 step. Check whether any added outline moves with the seam. |
+| 8 | `21` | Step at 160 / A only | Same output levels as the 96 step. Check whether any added outline moves with the seam. |
+| 9 | `22` | Step at 160 / B only | Same output levels as the 96 step. Check whether any added outline moves with the seam. |
+| 10 | `23` | Reverse step at 96 / bypass | Swaps the same two output levels. Compare outline polarity at the same seam. |
+| 11 | `24` | Reverse step at 96 / A only | Swaps the same two output levels. Compare outline polarity at the same seam. |
+| 12 | `25` | Reverse step at 96 / B only | Swaps the same two output levels. Compare outline polarity at the same seam. |
+| 13 | `26` | Flat 128 / bypass | All three channels map to 128. Check whether the physical line remains visible. |
+| 14 | `27` | Flat 128 / A only | All three channels map to 128. Check whether the physical line remains visible. |
+| 15 | `28` | Flat 128 / B only | All three channels map to 128. Check whether the physical line remains visible. |
+| 16 | `29` | RGB split / bypass | Red steps at 96, green at 160, blue stays identity. Look for distinct response near the two seams. |
+| 17 | `2A` | RGB split / A only | Red steps at 96, green at 160, blue stays identity. Look for distinct response near the two seams. |
+| 18 | `2B` | RGB split / B only | Red steps at 96, green at 160, blue stays identity. Look for distinct response near the two seams. |
+| 19 | `2C` | Identity / A and B | Compare with 2 and 3 for the interaction between banks at physical lines. |
+| 20 | `01` | Step at 96 / A and B | Compare with 5, 6 and 19 for seam and physical-line response with both banks. |
+
+SHA-256: `897eb29043556b35aabe628dd186744e485c7e62faafa6d82e5ce4ded239d9a7`.
 
 Build 03 repurposes inactive templates at `0x81614..0x81773`. Build 05 uses the same area for four 88-byte records and `0x8DF20..0x8E027` for three more, replacing part of the unused ID-1F-only tone table. Neither build selects edge/1F effects; grayscale matrix `0x8177E`, baseline tone table `0x8DD20`, and media remain intact. Those builds include no convolution tests.
 

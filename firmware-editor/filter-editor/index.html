@@ -91,9 +91,10 @@
   <label><input type="checkbox" id="unknown-model">Illustrate word 1 as luma gain and word 3 as hue rotation (speculative)</label>
   <p><label>Kernel inspection <select id="kernel-model"><option value="bank-a">Ordinary convolution: A only</option><option value="bank-b">Ordinary convolution: B only</option><option value="sum">Legacy A+B inspection (not an ISP model)</option><option value="none">No kernel simulation; edit raw values</option></select></label><br>
   <label>Inspection axes <select id="kernel-axes"><option value="record">Record rows → image rows (hypothesis)</option><option value="transpose">Transpose sampling axes (hypothesis)</option></select></label></p>
-  <p class="note unknown">Kernel inspection is approximate math, not a recreation of build 09. T/U/V, residual color, bank mixing and noise are not simulated. Edge follows the RGB LUT in the working preview order; 09/26 supports coexistence and is consistent with that order, but does not prove the ASIC sequence.</p>
+  <p class="note unknown">Kernel inspection shows ordinary signed convolution. The camera's flat-field whitening, white-outline overlay, bank mixing and noise are unresolved. The default preview puts the LUT first because builds 09 and 11 showed spatial detail at LUT seams. The bypass frames also contain LUT steps, so the physical sequence remains open.</p>
   <p class="note">This does not reproduce the bookmarked primary-band or blue-shadow effects. Words 4..12 and edge control fields are stored only; the adaptive gain calculation is shown separately.</p>
   <div id="assumptions"></div>
+  <p><button id="lut-first">Inspect LUT → edge</button> <button id="edge-first">Inspect edge → LUT</button></p>
   <label>Stage order <input id="order" size="55" value="matrix,color,saturation,lut,tone,edge"></label><button id="apply-order">Apply order</button>
 </details>
 <details><summary>Parameter JSON / exact record bytes</summary>

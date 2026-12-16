@@ -38,9 +38,13 @@ Noisy colored filters can make JPEGs much larger at the same settings: the owner
 
 Build 10 tests cartoon outlines, reduced palettes and capped highlights. Matched edge bypass and fixed edge pairs distinguish whitening from the LUT and spatial stages. The blue/yellow and brick/cyan recipes feed corresponding channel curves from one brightness estimate. Hardware color and line results are pending. [Build 10 guide](binaries/filters-10-cartoon/README.md)
 
+Build 11's flat RGB-128 LUT was gray with bypass, white with the perimeter kernel in A, and gray with the same kernel in B. With identity or split RGB, B gave white outlines while preserving more of the underlying image. The matched A/B cases use the same edge gate and T/U/V. Moving the perimeter taps changes only the coefficient registers in the traced selection path. A separate setup writer loads shared `B100` fields plus `B12C/B130`, whose image effects remain open. [Hardware feedback](FILTERS_Plan.md#hardware-feedback-build-11) · [Register trace](FILTERS_Plan.md#what-the-edge-writer-can-tell-us)
+
+11/8 and 11/18 showed lines at LUT seams. A LUT-dependent spatial response is consistent with those observations. Paired capture measurements are still needed to determine the bank inputs and order. [Build 11 guide](binaries/filters-11-lut-edge-order/README.md)
+
 ## Saved looks
 
-Bookmarked candidates: `02/2` strong red, `02/4` blue noise, `02/5` red/blue swap, `03/1` posterization, `03/4` bright clipping, **`04/6` / `06/5` blue shadows**, **`05/4` sparse primary bands**, **`06/11` primary palette**, `06/3` purple noise, `05/6,7` remaps, `07/5` blue posterized shadows, **`07/8` warm cartoon palette** (replaces withdrawn 07/7), **`09/9` bold primary palette**, and **`09/14` white-edge/noisy-original overlay**. Build-08 noise/band observations are diagnostic notes, not new bookmarks. Exact recipes: [bookmark table](FILTERS_Plan.md#bookmarked-looks).
+Bookmarked candidates: `02/2` strong red, `02/4` blue noise, `02/5` red/blue swap, `03/1` posterization, `03/4` bright clipping, **`04/6` / `06/5` blue shadows**, **`05/4` sparse primary bands**, **`06/11` primary palette**, `06/3` purple noise, `05/6,7` remaps, `07/5` blue posterized shadows, **`07/8` warm cartoon palette** (replaces withdrawn 07/7), **`09/9` bold primary palette**, **`09/14` white-edge/noisy-original overlay**, **`11/3` white outlines with identity LUT**, and **`11/18` split RGB with white seams**. [Exact recipes](FILTERS_Plan.md#bookmarked-looks)
 
 The RGB LUTs are 1D curves: input byte -> output byte. Identity is diagonal; four-level posterization is a staircase. JSON groups in the editor are descriptive labels, not recovered firmware struct names. Known register bit packing is exported separately from speculative preview equations.
 

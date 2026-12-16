@@ -74,9 +74,9 @@
     for (const stage of p.order) {
       if (!s.enabled[stage]) continue;
       if (stage === 'edge') {
-        // Inspection of entered coefficients, NOT an ASIC model. 09/2 versus
-        // 09/14 and the nonblank zero-kernel result rule out simple A+B as a
-        // complete firmware model. Controls T/U/V are intentionally not simulated.
+        // Inspect the entered coefficients with ordinary signed convolution.
+        // Build 11's identical flat LUT turned white with A and stayed gray with B.
+        // The ASIC's bank-specific response and T/U/V equations are unresolved.
         if(s.edgeBypass||p.kernelModel==='none')continue;
         const before = new Uint8ClampedArray(out), kernel = s.kernels[0].map((v, i) => p.kernelModel==='bank-b'?signed(s.kernels[1][i],6):signed(v,6)+(p.kernelModel==='sum'?signed(s.kernels[1][i],6):0));
         const taps=kernel.map((weight,i)=>({weight,dx:(p.kernelAxes==='transpose'?Math.floor(i/5):i%5)-2,dy:(p.kernelAxes==='transpose'?i%5:Math.floor(i/5))-2})).filter(t=>t.weight!==0);

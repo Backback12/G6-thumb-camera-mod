@@ -1,6 +1,6 @@
 # Filter analysis and test plan
 
-Backend notes, original ID maps, hardware observations and experiment recipes. The concise reference is [FILTERS.md](FILTERS.md). Addresses are file offsets unless marked RAM/device. Earlier plans are history; current results include [07/08 feedback](#hardware-feedback-builds-07-and-08), [09 feedback](#hardware-feedback-build-09), [remaining uncertainty](#remaining-uncertainty-and-priorities), and [bookmarks](#bookmarked-looks). Builds 01..09 have owner observations.
+Backend notes, original ID maps, hardware observations and experiment recipes. The concise reference is [FILTERS.md](FILTERS.md). Addresses are file offsets unless marked RAM/device. Owner observations cover builds 01..09 and 11. [Build 11 feedback](#hardware-feedback-build-11) · [Build 09 feedback](#hardware-feedback-build-09) · [07/08 feedback](#hardware-feedback-builds-07-and-08) · [Bookmarks](#bookmarked-looks)
 
 **Camera:** 26 visible states, including normal, as observed by the owner. **Firmware:** reset ID `00` plus 26 IDs at `0x7C504`: **27 selectable positions**. Both directions at `0x398E4` include the last ID `2C`; no skip was found. IDs `01/26` select the same stages, and `20/24` have byte-identical 17-byte records: 25 distinct parameter combinations. This does not fully resolve the reported sequence. The mapping below assumes down-arrow follows the table forward; numbering near the end remains tentative. ID `2C` has **no separately observed camera state**.
 
@@ -355,6 +355,8 @@ All explicit bookmarks, "cool"/"WOW" looks and requested noise references are re
 | 07 / 8 | **Warm cartoon palette (preferred bookmark)** | R/G four levels, B eight levels; fixed color words 0..3 all 128. Replaces the explicitly withdrawn 07/7 bookmark |
 | 09 / 9 | **Bold primary palette (explicit bookmark)** | Exact same 88-byte record as 06/11: original 1E tail, first words `[128,64,128,128]`; explicit edge bypass (`mode=0`, gate clear), baseline LUT/matrix/saturation |
 | 09 / 14 | **White-edge overlay / noisy original (cool look)** | Bank A all zero, B original perimeter/center -17; T/U/V `[0,4,15]`, fixed edge enabled; other stages baseline |
+| 11 / 3 | **White outlines with identity LUT** | All RGB LUTs identity, A zero, B original perimeter/center −17, T/U/V `[20,4,15]` |
+| 11 / 18 | **RGB split with white seams** | R steps from 32 to 208 at 96, G at 160, B identity. A zero, B original perimeter/center −17, T/U/V `[20,4,15]` |
 
 The unusual broad color bands 01/5..7 also remain available as editor presets (indices 0..5 / 6..11 / 12..16 at 31, others 0). Build-08 shadow noise (3/5) and brightness-band effects (6..19) are retained as diagnostic references, without new bookmarks. Noise intensity depends on scene/sensor processing and is not reproduced merely by adding synthetic noise in the editor.
 
@@ -704,6 +706,8 @@ Validation: 23 model/file tests and 44 original-instruction checks pass. Isolate
 
 User requested restoring all 18 channel LUTs from v0.1. Release: custom/1795664901_connor_custom_v0.2, Unix **1795664901**, SHA-256 **bdb5921bb3792a93aa250439206beaae8418becc35d2318d4827e4a7c30062ce**. Seven identical source JSON presets remain alphabetical after Normal; six have three LUTs, temp is matrix-only. V0.1 and all source files are preserved.
 
+The checked-in v0.2 binary is the timestamp refresh from Unix **1796578590**, SHA-256 **05e4466b57f252926e26f6a4960cabf1866b1be94204899891d9b5c3eb4f184a**. A byte comparison with the original release found changes only at header offsets `14..16`. [Current release README](../custom/1795664901_connor_custom_v0.2/README.md)
+
 The implementation loads the entire 4,608-byte bank during a LUT-changing command, not permanently at boot: allocate with original 26760, check null/main-RAM bounds, copy through original flash-read service, upload three RAM tables with 4DDC8, then free with original 2695C. This avoids any persistent owner pointer, leak across mode reinitialization or reservation during normal recording. Allocation failure uses original 5973C LUT fallback; other selected parameter stages still apply. The allocator's free lists choose the block; no fixed spare RAM address is guessed. Tests preserve a separate live allocation and reject fragmented/non-main-RAM results. Real recording-time headroom is not measured; failure is handled instead of assumed away.
 
 | Changed area | Purpose / extent |
@@ -849,3 +853,105 @@ The duotone matrix repeats `[77,150,29]/256` in each row. With a shared input to
 Bank A candidates use the factory perimeter or a centered 3×3 perimeter inside the 5×5 record. Both have a signed sum of −1 under the current coefficient interpretation. Bank B compares the factory record with its coefficients sign reversed, testing whether the white overlay seen in 09/14 can become dark ink. The dark polarity and thinner lines are goals for the hardware test.
 
 The build reuses the stock five flash-loaded LUT slots and build-09 edge dispatch. Its 24 descriptors extend the existing layout with RGB LUT slot indices in bytes 12–14. An in-place LUT selector checks the descriptor and its slot indices before branching to the stock upload code at `59B28`. It preserves the edge selector in `r2`. Each selected ID has its own descriptor. The original Normal fallback and L2 identity remain available. Instruction tests cycle in both directions and check uploaded RGB tables, stage registers, both edge banks, bypass, invalid-slot fallback and the changed-byte allowlist. Hardware appearance is pending. [Binary and position guide](binaries/filters-10-cartoon/README.md)
+
+## Build 11 LUT and convolution order
+
+Build 09/25–26 establishes visible posterization and spatial lines together in live view and saved photos. Its four-level staircase creates several boundaries, and enabling fixed edge also changes the flat fields. Build 10 adds matched cartoon recipes and has no reported hardware results. Build 11 moves a single LUT boundary while leaving its two output levels, the scene and the spatial records fixed. [09 feedback](#hardware-feedback-build-09) · [Binary and position guide](binaries/filters-11-lut-edge-order/README.md)
+
+### Reading the decompile
+
+| Original code | What it establishes |
+| --- | --- |
+| `594F0..59540` | The independently indexed color, saturation and matrix pointers are saved in `r18/r20/r22`. The byte at the edge table plus `ID−1` goes into `r2`. |
+| `59B28..59B78` and `4DDC8` | The fixed LUT path sets profile word `+144[17:16]` to 1. It resolves three channel slots, copies 256 bytes each to device tables `84600/84800/84A00`, then returns to `59778` after the LUT dispatch. |
+| `599E8..59A18` | The edge path tests the active ISP and compares `r2` to the last edge selector at RAM `02010888`. A repeat skips the edge writes. LUT selection leaves this selector available. |
+| `59A1C..59A94`, `4E6AC` and `59AF8` | The stock fixed case uses one A/B pair and a selector-dependent T. The writer packs both banks and T/U/V, then the caller sets the independent edge mode and gate at `+144[23:22]` and `B004[11]`. The LUT mode and uploaded tables remain active. |
+
+The saved Ghidra C shows the call to the edge writer with both bank pointers, but its writer body is empty after a register-analysis warning. The instruction listing and focused execution tests supply the missing register writes. Code traversal uses the no-delay behavior observed in this image. The OpenRISC architecture makes delay-slot support implementation-dependent. [Saved Ghidra output](analysis/ghidra_focus.txt) · [Original instruction listing](analysis/openrisc_000200_06c000.txt.gz) · [OpenRISC architecture](https://openrisc.io/architecture)
+
+One filter position can configure one RGB LUT triplet and one two-bank edge stage concurrently. Two pointwise LUTs can be combined into one triplet offline by composing each channel as `second[first[x]]`. The hardware order, whether A and B use the same input, and whether either bank contributes through a separate path remain open. Register-write order cannot resolve these questions. [Instruction tests](tools/edge_probes.test.js)
+
+### Matched comparisons
+
+| Positions | Change | Observation to record |
+| --- | --- | --- |
+| 1–3 | Identity with bypass/A/B | Establish the physical-line response for each bank and any response along a smooth ramp. |
+| 4–6 and 7–9 | Grayscale step at input 96 or 160, each with bypass/A/B | Compare each edge-on frame with its own bypass. An added narrow response that moves with the LUT seam supports a LUT-dependent input to that bank. Flat changes and the bypass step are measured separately. |
+| 10–12 | Reverse the 96 step, hold its location | Compare line polarity with 4–6. Record where either side clips. |
+| 13–15 | Flat 128 in all three channels | A scene line still visible above the flat bypass would support a spatial contribution that survives this LUT. A flat result can occur under more than one pipeline. |
+| 16–18 | Red step at 96, green at 160, blue identity | Look around both seams on a neutral ramp. Different response by bank/channel can motivate a follow-up test. |
+| 19–20 | A and B together with identity or the 96 step | Compare each with the two single-bank results to check interaction. |
+
+Keep exposure, focus, framing and capture settings fixed. The Video app short-Down handler reaches `398E4(1)` at `4891C` and sends the same sensor filter property as Photo. The Photo and Video app descriptors reference lifecycle callbacks with explicit `398E4(0)` resets at `46154/461A8` and `47A88/47FAC`, respectively. Re-select the probe after switching apps. Select it before pressing Record and compare the preview around recording start with the saved clip. Photo/video samples are pending. [Mode and button entries](README.md#buttons-and-event-dispatch) · [Original instruction listing](analysis/openrisc_000200_06c000.txt.gz)
+
+The filter editor exposes builds 10–11 and a pair of controls for inspecting LUT-first and edge-first hypotheses on the same source without changing the stored filter records. The preview still uses ordinary signed convolution for inspection. [Filter editor](filter-emulator/README.md)
+
+## Hardware feedback build 11
+
+### Matched results
+
+| Positions | Owner observation | What the comparison supports |
+| --- | --- | --- |
+| 1–3, identity LUT | Bypass was close to Normal. A gave a white field, colored outlines and faint RGB. B preserved much of the camera image and added a little noise and white outlines. | Bank B with A zero is the better starting point for visible outlines over a photo. 11/3 reprises the white-edge effect of 09/14 with T=20 and an explicit identity LUT. |
+| 4–6 and 7–9, steps at 96 and 160 | A still made dark and bright objects white. 11/8 showed a line at the spectrum boundary. 11/9 showed bolder colors and more black. 11/6 at the lower threshold showed the step, with outline visibility limited by noise and the step itself. | A spatial response at a LUT seam supports a LUT-dependent response. Threshold placement and noise also change line visibility. |
+| 10–12, reversed step at 96 | Bypass showed inversion. A still pushed dark regions toward white. B retained much more black and the outline remained subtle. | A's whitening recurs with both LUT directions. A polarity change of the displayed palette cannot explain it by itself. |
+| 13–15, flat RGB 128 | Bypass was gray, A was white, and B returned to gray. The owner saw no lines or movement in these flat outputs. | Moving the same perimeter taps between banks changes the response to the same flat RGB LUT. For this trial B retained the gray baseline. |
+| 16–18, split RGB | A kept strong red/green seams but washed out much of the image. B kept more of blue into the shadows and produced white seams where the stepped channels mixed with blue. | B is a useful photo-filter starting point when the palette and outlines both need to show. 11/18 is bookmarked. |
+| 19–20, both banks | Identity LUT looked regular with noise. The stepped variant gave faint lines and color edges with an overall brighter image. | The identity is the RGB LUT. Each bank has the perimeter kernel, whose signed sum is −1. The two-bank result differs from the A-only white field. |
+
+The closing note also mentions blacks turning white. The position log most consistently associates broad whitening with A-only in 2, 5, 8, 11, 14 and 17. B-only produced white outlines at 3 and 18, preserved gray at 15 and retained substantial dark regions at 9 and 12. These observations favor B for the next photo recipes with this kernel. A lower first step or a brighter low output for 11/9 would be separate changes to the palette. The existing 96-versus-160 comparison already gives a read on threshold placement alone.
+
+11/8 and 11/18 add hardware evidence that the spatial response can track LUT-shaped color transitions. The bypass controls already contain hard color transitions, and the report gives no paired, registered photo measurements of the added response. LUT-first remains the working preview order. A complete serial ISP order, a separate B overlay path and video behavior are still unresolved.
+
+### What the edge writer can tell us
+
+| Original code | Result |
+| --- | --- |
+| `4E6B4..4E6E0` | A and B pointers are checked for NULL separately. Build 11 supplies real pointers to the same perimeter record and the all-zero record. “A only” and “B only” mean which bank gets the perimeter bytes. |
+| `4E6E4..4E71C` | The firmware replaces the low half of `B100` with T/U/V and leaves the high half intact. All matched A/B pairs use `B100[15:0]=0x520F`. |
+| `4E720..4E898` and `4E89C..4EA14` | The fixed path packs 25 bytes from each pointer, using six low bits per tap and five taps per register. A goes to `B104..B114`, B to `B118..B128`. The CPU writes the coefficients and returns. |
+| `59AF8 → 4ED54(22,1) → 4D39C` | Both fixed cases use profile `+144[23:22]=1` and set the shared `B004[11]` edge gate. Clearing that gate is the known full-stage bypass. |
+| `5A140..5A144 → 4EA28` | A separate ISP setup call reads sensor-profile `+0x760` to write `B12C`. It packs a nine-byte template into `B130` and ORs its final three five-bit values into `B100[30:16]`. These writes are independent of the fixed A/B selector. |
+
+Both stock profiles contain `[4,224,32,1,1,255,1,0,1]` at `+0x760`, producing `B12C=0xD4FFE0A0`. With the template pointer at RAM `02010754` unset, the setup routine reads `15 0A 15 0A 04 0A 15 0A 15` at `7F67C`. Its first six entries produce `B130=0x14455555`; its last three contribute `0x55550000` to `B100`. The nine unsigned values are symmetric as a 3×3 grid and sum to 128. A coefficient-table interpretation is plausible. Its input domain, effect and the meanings of `B12C` fields remain open. [Original instruction listing](analysis/openrisc_000200_06c000.txt.gz) · [Setup instruction check](tools/verify_isp.js)
+
+Focused execution of all six matched A/B pairs, with the same ISP setup values, gives identical LUT uploads and stage modes. The final SPR values differ only in the ten bank coefficient registers. The traced selector paths expose no bank-specific whitening flag. The startup fields are concrete leads for future controlled tests, with no evidence yet that changing one disables whitening. Pixel arithmetic and any runtime sensor feedback require device measurements. [Matched instruction checks](tools/edge_probes.test.js)
+
+### Original owner log, build 11
+
+```text
+filters-11-lut-edge-order
+
+0 - Regular
+1 - Same, just so slightly brighter
+2 - Base is white, has outlines of objects which appear to be in colour, and has a very faint bright RGB hue viewing the spectrum
+3 - Interesting, looks like the regular camera but with a little more noise, and objects have a white outline around hard edges. Cool effect. Would like to expand on this one.
+4 - No apparent object lines, just looks like a step LUT red leaning. Ohh bypass, ok then yeah.
+5 - Definitely see the lines, still lots of white, but now there appears to be a single jump in colour for RGB. If the LUT you have is a single step then it looks like that. But most objects default to pure white : dark objects and light objects.
+6 - Step is aparent. White outline is a little hard to see with all the noise, and the hard step too.
+7 - Overall a lot darker than the last two if that was expected, but the spectrum shows more colour and less white. Lot more black actually.
+8 - Colour is coming through more but very light objects and dark objects are still super white in the camera. But I do see a line in the spectrum where the colours have their edges. So the convolution happens after the LUT?
+9 - Lots of bold colours. more black too. I dont know if its the LUT or the convolution but in all of these so far there appears to be a single step on each LUT, which might be causing the lot of darkness. Maybe if the first step was at some lower value it might start to look cool, but an idea for generating filters later. This ones pretty cool, but can be tweaked.
+10 - Inverted for sure, bypass alright looks about right.
+11 - I think with these A only, it seems to change all the blacks to whites. So thats why everything looks white, in addition with the LUT. But besides that it looks similar to #5, just inverted. Hard to see the lines.
+12 - Hard to see the lines still. But definitely inverted. Maybe the LUT or conv but lots of blacks. Cool effect though.
+13 - Super gray... No lines visible at all. Just all gray
+14 - All white? interesting if you just enabled A, but its all white right now. no visible movement or lines.
+15 - All grey again. Same gray as #13. Interesting not sure what the difference between A and B is. Maybe look into how those matricies are used in the decompilation.
+16 - Alright just for context LUT, I see. Follows expectations. Cool simple effect though
+17 - Again, blacks turn to white so everything is very bright. Red has a seam during the step. Green has a seam on the step. Blue does not appear to have a seam, kinda fades into purple first before having a seam. For some reason looks like a hint of yellow coming through.
+18 - Mmmm I can see the steps very clearly, and can also now see the blue's identity especially in darker colours till black. Not sure if its just my image samples but when blue gets brighter in the spectrum it either turns to purple (mixed with red and gets a seam) or aqua (mixed with green and gets a seam). Actually makes sense if blue is maxed and it just has to be brighter. White seams. Very cool looking. Might want to bookmark this or try to recreate it in the filter editor.
+19 - Looks regular but with noise. Not sure how the convolution adds noise if its an identity but yeah regular with noise. No seams.
+20 - Line is kinda faint, like it might be mixing the colour and white and black? There appears to be a line but its kinda hard to see. Does make good colour edges though. green is a little low on this spectrum and RGB cutoffs are a little lower? So the whitepoint is lower which makes the image overall more white.
+
+For best line response, I think B. not sure why but it always converts the low blacks into white as well, so the image is just all white. Is this in the decompiled code? For now I think best to make cool filters on B because it works as expected.
+A gives clearler lines but thats about it, not the greatest for photos. Everything is too white with A. Unless you find in the decompiled code a flag or something that enables turning these blacks into whites and disable it? If not, B seems to be the way I'd expect this convolution method to go.
+```
+
+## Bounded extra LUT storage
+
+`compile.py` brings the media checks and project workflow from `main` to `analysis` with a native Python filter encoder. It preserves stock identity L2 and reuses L0/L1/L3/L4 for distinct non-identity channel tables. An identity triplet or a preset entirely inside the five static slots works with full-size original media. Two generated slots and adjacent tone buffers keep their original allocation. Custom tone is excluded because the selector descriptors use the 1F source. [Stock memory map](#lut-ram-and-expansion-evidence-2026-11-26)
+
+The verified directory contains four WAV entries with exact original RIFF extents. The compiler measures free space after the cleaned replacement's entire RIFF, aligns the first table to 64 bytes and uses complete 256-byte units. It prefers the v0.2 donor `00001291.wav`, then uses other shortened directory WAVs. The early standalone WAV at `7BABC` and the JPEG slots are excluded from allocation. A JPEG's EOI identifies the end of the image stream; this pass leaves open how the camera's boot image path treats additional bytes inside the resource extent.
+
+The v0.2 project compiled from its existing files with all seven presets and all 18 channel curves. Four custom curves fit stock slots and 14 used 3,584 bytes of the original `00001291.wav` capacity. A mixed preset loads its selected RGB curves through the original flash-read service into 768 bytes of temporary heap. The original upload writer consumes those RAM pointers and the block is freed. Static tests run the original allocator, exercise null/out-of-range fallback, compare active LUTs and edge registers, and verify the byte allowlist. Real recording-time allocation headroom and audio playback with overflow data still need device checks. [Compiler details](analysis/MODDING.md#custom-projects) · [Compiler tests](tools/compile_filters.test.js)

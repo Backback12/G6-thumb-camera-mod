@@ -9,7 +9,8 @@ const bookmarks = {
   '05/6':'Color remap A', '05/7':'Color remap B', '06/3':'Purple channel noise',
   '06/5':'Blue-shadow noise (confirmed repeat)', '06/11':'Primary-color palette (bookmark)',
   '07/5':'Blue posterized shadows', '07/8':'Warm cartoon palette (preferred bookmark)',
-  '09/9':'Bold primary palette; edge bypass', '09/14':'White-edge overlay / noisy original'
+  '09/9':'Bold primary palette; edge bypass', '09/14':'White-edge overlay / noisy original',
+  '11/3':'White outlines with identity LUT (bank B)', '11/18':'RGB split with white seams (bank B)'
 };
 const feedback09=[
   'Regular.', 'No noticeable difference from regular.',
@@ -35,8 +36,35 @@ const feedback09=[
   'Expected posterization, edge bypass.',
   'Posterization plus lines in the spectrum; appears consistent with LUT followed by the spatial stage.'
 ];
+const feedback11=[
+  'Regular.',
+  'Close to Normal, with slightly higher brightness.',
+  'White base with colored object outlines and a faint bright RGB tint in the spectrum.',
+  'Close to the regular camera image with extra noise and white outlines around hard edges. Favorite for further experiments.',
+  'Red-leaning stepped LUT with no obvious object outlines.',
+  'Clear lines and one RGB step. Dark and bright objects appeared largely white.',
+  'The LUT step was visible. Noise and the strong step made the white outlines hard to see.',
+  'Darker result with more color and black in the spectrum.',
+  'More color and a line at the boundary in the spectrum. Dark and very light objects still appeared white.',
+  'Bold colors and more black. The single-step palette may contribute to the dark areas. Candidate for tuning.',
+  'Inversion was clear with edge bypass.',
+  'Inverted step with dark areas driven toward white and outlines hard to see.',
+  'Inverted with plenty of black. Lines were hard to see.',
+  'Uniform gray with no visible lines.',
+  'The same flat LUT became white with A enabled. No visible detail.',
+  'Gray again, like bypass. No line was reported.',
+  'The split LUT behaved as expected and gave a simple color effect.',
+  'Brightened shadows, with visible red and green seams. Blue faded into purple before a seam, and there was a hint of yellow.',
+  'Clear steps with white seams. Blue stayed visible into the shadows and shifted toward purple or aqua in brighter areas. Favorite.',
+  'Regular-looking image with noise and no visible seams. The LUT is identity. Both kernels use perimeter coefficients.',
+  'Faint line with good color edges and an overall whiter image. The owner noted a lower-looking highlight cutoff.'
+];
+const hardwareByBuild={
+  '09': {source:'live and saved photos', observations:feedback09},
+  '11': {source:'camera observations', observations:feedback11},
+};
 const list=[];
-for (const build of [1,2,3,4,5,6].flatMap(round=>presets(original,round))) {
+for (const build of [1,2,3,4,5,6,7,8].flatMap(round=>presets(original,round))) {
   const b=patchImage(original,build.patches,original.readUInt32LE(0x14)+1), number=build.folder.slice(8,10);
   build.filters.slice(1).forEach((f,i)=>{
     const s=G6.defaults(),key=`${number}/${i+1}`;
@@ -51,15 +79,16 @@ for (const build of [1,2,3,4,5,6].flatMap(round=>presets(original,round))) {
     if(matrix){s.enabled.matrix=true;s.matrix=matrix.slice(0,9).map(v=>v&1023);s.offsets=matrix.slice(9).map(v=>v&127);}
     if(sat){s.enabled.saturation=true;s.saturation=sat;}
     if(color){s.enabled.color=true;s.color=color;}
-    const lutIds={2:[2,0,2],3:[0,0,2],4:[0,2,2],5:[2,2,0],6:[1,1,1],7:[1,1,1],8:[1,1,2],9:[1,1,3],10:[1,1,4],11:[2,2,4],12:[2,2,1]}[f.id];
+    const lutIds=f.slots || {2:[2,0,2],3:[0,0,2],4:[0,2,2],5:[2,2,0],6:[1,1,1],7:[1,1,1],8:[1,1,2],9:[1,1,3],10:[1,1,4],11:[2,2,4],12:[2,2,1]}[f.id];
     if(lutIds){s.enabled.lut=true;s.lut=lutIds.map(index=>{const offset=[0x8E320,0x8E520,0x8E420,0x8E220,0x8E120][index];return [...b.subarray(offset,offset+256)];});}
-    if(build.edge){
-      const selector=b[0x813D8+f.id-1],off=build.edge.descriptors+(selector-1)*16,mode=b[off+3];if(selector<1||selector>26||![0,1].includes(mode))throw Error('Invalid 09 edge descriptor.');
+    if(build.edge||build.lutTables){
+      const selector=b[0x813D8+f.id-1],off=(build.edge?.descriptors??0x8DF20)+(selector-1)*16,mode=b[off+3];if(selector<1||selector>26||![0,1].includes(mode))throw Error('Invalid edge descriptor.');
       s.enabled.edge=mode===1;s.edgeBypass=mode===0;s.edgeControl=[...b.subarray(off,off+3)];
       s.kernels=[4,8].map(p=>{const pos=b.readUInt32LE(off+p)-0x06000000;if(pos<0||pos+25>b.length)throw Error('Kernel outside image.');return [...b.subarray(pos,pos+25)].map(v=>v&63);});
       s.preview.kernelModel=f.a==='zero'&&f.b!=='zero'?'bank-b':'bank-a';
     }
-    list.push({key,bookmark:!!bookmarks[key],...(build.edge?{hardware:feedback09[i+1]}:{}),state:G6.validate(s)});
+    const feedback=hardwareByBuild[number];
+    list.push({key,bookmark:!!bookmarks[key],...(feedback?{hardware:feedback.observations[i+1],hardwareSource:feedback.source}:{}),state:G6.validate(s)});
   });
 }
 const stock=G6.defaults();stock.name='Factory ID 1F (tone + grayscale)';stock.enabled.tone=stock.enabled.saturation=true;stock.saturation.fill(0);stock.tone=Array.from({length:256},(_,i)=>original.readUInt16LE(0x8DF20+2*i));

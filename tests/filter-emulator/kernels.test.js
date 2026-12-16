@@ -41,6 +41,34 @@ test('all 09 presets decode the shipped descriptors/LUTs and keep bypass and har
   }
   assert(items.find(p=>p.key==='09/9').bookmark);assert(items.find(p=>p.key==='09/14').bookmark);
 });
+test('build 11 observations and bank B bookmarks match their shipped records',()=>{
+  const {list}=require('./catalog');
+  const b=fs.readFileSync(path.join(__dirname,'../binaries/filters-11-lut-edge-order/hx330x_sdk.bin'));
+  const items=list.filter(p=>p.key.startsWith('11/'));
+  assert.equal(items.length,20);
+  for(const [i,p] of items.entries()){
+    const id=b[0x7C504+i],selector=b[0x813D8+id-1],off=0x8DF20+(selector-1)*16;
+    assert(p.hardware);
+    assert.equal(p.hardwareSource,'camera observations');
+    assert.equal(p.state.edgeBypass,b[off+3]===0);
+    assert.deepEqual(p.state.edgeControl,[...b.subarray(off,off+3)]);
+    for(let bank=0;bank<2;bank++){
+      const start=b.readUInt32LE(off+4+bank*4)-0x06000000;
+      assert.deepEqual(p.state.kernels[bank],[...b.subarray(start,start+25)].map(v=>v&63));
+    }
+    for(let channel=0;channel<3;channel++){
+      const start=[0x8E320,0x8E520,0x8E420,0x8E220,0x8E120][b[off+12+channel]];
+      assert.deepEqual(p.state.lut[channel],[...b.subarray(start,start+256)]);
+    }
+  }
+  for(const position of [3,18]){
+    const p=items[position-1];
+    assert(p.bookmark);
+    assert.equal(p.state.preview.kernelModel,'bank-b');
+    assert(p.state.kernels[0].every(v=>v===0));
+    assert(p.state.kernels[1].some(v=>v!==0));
+  }
+});
 test('the Image quality menu selects packed megapixel dimensions, independently of filter records',()=>{
   const {run}=require('../tools/verify_isp');assert.equal(source.readUInt32LE(0x9434),0x18);assert.equal(source.readUInt32LE(0x943C),0x81000060);assert.equal(source.readUInt32LE(0x9444),0x020069A0);
   assert.deepEqual(Array.from({length:6},(_,i)=>source.readUInt32LE(0x97A4+i*8)&0xFFFFFF),[0x77,0x76,0x75,0x74,0x73,0x72]);
