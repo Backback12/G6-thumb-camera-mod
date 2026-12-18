@@ -1,5 +1,7 @@
 # Connor Custom v0.3
 
+This profile sets `disableFlashLed` to `true` in `settings.json` to suppress the photo/fill light and video recording blink.
+
 | Position | Filter | Palette | Bank B target | Largest absolute tap |
 | --- | --- | --- | --- | ---: |
 | 08 | [Warm Matte](filters/08_warm-matte.json) | Muted amber and lifted shadows | Gentle vertical edges | 2 |

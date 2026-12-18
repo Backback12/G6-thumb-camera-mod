@@ -49,6 +49,8 @@ Keep the stock filenames for replacement WAVs in `audio/` and JPEGs in `images/`
 
 The compiler attempts every JSON file directly in `filters/` in filename order. If a preset fails validation or runs out of space, the compiler asks whether to skip it and continue.
 
+Set `"disableFlashLed": true` in the profile's `settings.json` to suppress the photo/fill light, including Down hold, and the video recording indicator blink. The default is `false`, which retains the stock light controls.
+
 ## Step 2/3: Generate Custom Firmware File
 From the repo root, run:
 

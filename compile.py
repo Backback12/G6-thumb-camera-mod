@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import io
+import json
 from pathlib import Path
 import struct
 import sys
@@ -30,6 +31,12 @@ OFFSETS = {
     '00001428.wav': 731302,
     '00001548.wav': 792744,
 }
+
+# Force the photo/fill-light driver and the video recording indicator to request off.
+FLASH_LED_PATCHES = (
+    (0x14E30, bytes.fromhex('00 00 C4 A9'), bytes.fromhex('00 00 C0 A9')),  # ir request -> 0
+    (0x48350, bytes.fromhex('01 00 A3 A4'), bytes.fromhex('00 00 A3 A4')),  # blink phase & 0
+)
 
 
 def original_length(firmware, name, offset):
@@ -296,6 +303,34 @@ def apply_filters(directory, firmware, wav_gaps, applied, skipped):
     return result
 
 
+def apply_settings(path, firmware, applied, skipped):
+    if not path.exists():
+        return
+    label = path.name
+    try:
+        settings = json.loads(path.read_text(encoding='utf-8-sig'))
+        if not isinstance(settings, dict):
+            raise ValueError('expected a JSON object')
+        if settings.keys() - {'disableFlashLed'}:
+            raise ValueError('unknown firmware setting')
+        disable_flash = settings.get('disableFlashLed', False)
+        if type(disable_flash) is not bool:
+            raise ValueError('disableFlashLed must be a JSON boolean')
+        if not disable_flash:
+            return
+        for offset, expected, _ in FLASH_LED_PATCHES:
+            if firmware[offset:offset + len(expected)] != expected:
+                raise ValueError(f'expected stock LED instruction at 0x{offset:X}')
+    except (OSError, ValueError) as error:
+        reject(label, error, skipped)
+        return
+
+    for offset, _, replacement in FLASH_LED_PATCHES:
+        firmware[offset:offset + len(replacement)] = replacement
+    applied.append(label)
+    print(f'  ACCEPTED {label} (photo/fill light and video recording blink disabled)', flush=True)
+
+
 def compile_project(project, timestamp, applied, skipped):
     original = SOURCE.read_bytes()
     if hashlib.sha256(original).hexdigest() != SOURCE_HASH:
@@ -307,6 +342,7 @@ def compile_project(project, timestamp, applied, skipped):
     wav_gaps = apply_media(project, original, firmware, applied, skipped)
     apply_icons(project / 'icons', original, firmware, applied, skipped)
     firmware = apply_filters(project / 'filters', firmware, wav_gaps, applied, skipped)
+    apply_settings(project / 'settings.json', firmware, applied, skipped)
     if firmware[:0xA600] != original[:0xA600] or firmware[0xF1200:] != original[0xF1200:]:
         raise ValueError('the boot/update or trailing region changed unexpectedly')
     struct.pack_into('<I', firmware, 0x14, timestamp)
@@ -326,7 +362,8 @@ def compile_project(project, timestamp, applied, skipped):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('project', type=Path, help='Profile folder with optional audio/, images/, icons/ and filters/')
+    parser.add_argument('project', type=Path,
+                        help='Profile folder with optional audio/, images/, icons/, filters/ and settings.json')
     parser.add_argument('--min-timestamp', type=int, default=0, help='Timestamp already installed on the camera')
     args = parser.parse_args()
     project = args.project.resolve()
