@@ -48,6 +48,8 @@ Keep the stock filenames for replacement WAVs in `audio/` and JPEGs in `images/`
 
 The compiler attempts every JSON file directly in `filters/` in filename order. Use two-digit prefixes like `03_lut-funky-darks.json` to set the camera order. The first distinct RGB curves use the stock LUT slots. Extra curves use room after the audio ends in shortened WAVs. If a preset fails validation or runs out of space, the compiler asks whether to skip it and continue.
 
+Set `"disableFlashLed": true` in the profile's `settings.json` to suppress the photo/fill light, including Down hold, and the video recording indicator blink. The default is `false`, which retains the stock light controls.
+
 ## Step 2/3: Generate Custom Firmware File
 From the repo root, run:
 
@@ -61,8 +63,6 @@ Now that you have a `hx330x_sdk.bin` file, connect your camera in file mode and 
 Next time you start your camera, you should have the updated custom firmware.
 
 # Analysis and tools
-
-The [test catalog](tests/binaries/README.md) lists reproducible firmware probes. [Filter findings](tests/FILTERS.md) and [hardware observations](tests/FILTERS_Plan.md) describe the evidence behind the filter controls.
 
 Open [filter_editor/index.html](filter_editor/index.html) directly in Chrome to tune and export filter presets. The separate [firmware editor](firmware-editor/README.md) can preview and export profiles. Run `node firmware-editor/serve.js` for a local preview of the firmware editor.
 

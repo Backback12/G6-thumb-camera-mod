@@ -7,12 +7,19 @@ Offsets are file offsets in the original `tests/original/backup1.bin`. Flash poi
 | Filter selection | Cycle `0x398E4`, IDs `0x7C504`, wrap instructions `0x39940/39968` | Reorder, shorten, expose hidden effects | [FILTERS.md](../FILTERS.md) |
 | Filter processing | Apply `0x59478`; tables `0x813D8/81404/814B4/81564` | Mix matrices, LUTs, curves and kernels | [Byte/effect map](../FILTERS.md#parameter-map), [analysis/tests](../FILTERS_Plan.md#parameter-decoding) |
 | Buttons | Global table `0x7D72C`; photo/video tables `0xA1F4/A29C` | LCD tap, rotation, alternate hold actions | [Button findings](../README.md#buttons-and-event-dispatch) |
+| LCD on/off | Power tap `0x40068`, LCD property `0x10000500`, port 0 bit 9 | Wake-only tap is a one-byte candidate. Dimming needs a verified PWM path. | [LCD pin and PWM](../README.md#lcd-pin-and-pwm) |
 | Mode selection | Mode manager `0x3FB34`, cycler `0x3FC80`, jump table `0x7D6E4` | Startup video/audio; include the audio player in mode cycling | Below |
 | Settings | 20-byte definitions `0x9420..9574`; option arrays `0x9598..97DF` | Reorder/hide settings, edit available options | Below |
 | Numeric option values | Resolver `0x49854`, lookup `0x7E564` | Timer lengths, screen/idle timeout values, wider EV steps | Below |
 | HUD and icons | Widget records `0x7E188..7E45B`; sprite bank `0xE6A9F` | Move/resize/hide widgets, swap artwork, recolor palette | [Icon map](icons.tsv), [preview](icons.png) |
 | UI text | `0x810000xx` text IDs; English block `0xD4FF3` | Replace labels with existing glyphs; expose dormant labels | [Text map](ui_text.tsv), [format](../README.md#bitmap-icons-and-ui-text) |
 | Media | Resource directory `0x9E000`, 8-byte offset/length entries | Replace existing sounds and backgrounds | [Asset offsets](assets.tsv), [compile.py](../../compile.py) |
+
+## LCD tap and dimming
+
+The stock tap handler selects request `2` (off) or `3` (on) at `0x400B8`/`0x400C0`. The [wake-only candidate](../README.md#candidate-button-changes-for-hardware-testing) changes the former to `3` before the request reaches the shared LCD state machine. This is a small event edit with separate paths for screen timeout and power hold.
+
+A brightness control needs a route from a PWM source to the backlight switch. Hardware PWM would require a confirmed alternate function for port 0 bit 9 and the corresponding timer or PWM registers. Timer-driven GPIO is a possible fallback if measurements show the circuit can follow pulses and a timer is available. Either approach must let the LCD on/off path retain control during screen timeout, rotation and shutdown. Writing a brightness number to the existing LCD property selects the same pin settings as any other nonzero value. [Register trace and hardware checks](../README.md#lcd-pin-and-pwm)
 
 ## Mode descriptors and cycling
 
@@ -117,6 +124,7 @@ Profiles use `firmware_profiles/<name>/`, with WAV files in `audio/`, JPEGs in `
 | Extra LUTs | The four directory WAVs at `9E070/A16CE/B28A6/C18A8` can supply space when replaced with shorter audio. The compiler starts on a 64-byte boundary after the RIFF end, fits each complete 256-byte table inside its original resource and tries `00001291.wav` first. JPEG slack and the trailing FF region are excluded. |
 | Mixed stock/extra RGB | The selector loads the chosen three flash tables into a checked, temporary 768-byte heap block. It uploads the tables to the ISP and frees the block. Allocation failure restores the original LUT path and the independent edge and color requests still apply. |
 | Filter records | The compiler accepts full and compact editor JSON. It uses the two original selector code ranges, deduplicates parameter records within `8164C..81773` and replaces part of the special-1F source at `8DF20` with descriptors. Up to 26 custom positions fit if record and LUT capacity permit. Fixed edge and explicit bypass compile; custom tone is unavailable while the 1F source holds descriptors. Preview settings have no effect on the output. |
+| Settings | The optional `settings.json` currently accepts a Boolean `disableFlashLed`. The default `false` preserves the original LED instructions. An invalid file prompts to skip the settings or cancel. [LED patch and scope](../README.md#flash-led-profile-setting) |
 
 Original media can fill its entire slot while filters still use the five stock tables. If the next extra curve has no full 256-byte slot, skip that preset or provide a shorter eligible WAV. The directory entries, media payloads and boot/update code are preserved apart from accepted replacements and the full Unix timestamp. Every export removes exactly the final FF byte. Test with `node --test tests/tools/compile_filters.test.js`. [Allocation evidence and hardware status](../FILTERS_Plan.md#bounded-extra-lut-storage)
 

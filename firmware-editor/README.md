@@ -16,6 +16,4 @@ Every export uses the current UTC Unix timestamp at `0x14`, refuses timestamps a
 
 `core.js` ports the v0.2 allocator/ISP path in place at `0x5962C..0x5973C`. Sparse descriptors support existing IDs up to 26 entries; IDs `20..2C`, `19..1E`, then `01..07` avoid special `1F`. Parameter data can overflow into the same WAV gap; dispatcher remains 244 bytes within the original 272-byte switch. Normal-only replaces the existing direction comparison at `0x398F0` with an always-false comparison, using the original reset/Normal path. Larger cycles have instruction-level tests; on-device stability is unverified.
 
-Verification: `node --test firmware-editor/core.test.js tests/tools/compile_filters.test.js tests/filter-emulator/model.test.js tests/filter-emulator/files.test.js`. Includes real original allocator/free and ISP instruction execution, all 26 selections/wrap directions, exhausted/out-of-range heap, media preservation, icon bounds and protected regions. This is not a hardware emulator.
-
-The editor shares the filter model in `filter_editor/app.js`. After changing research recipes or icon labels, run `node tests/tools/export_filter_catalog.js` to refresh the embedded filter catalog and firmware editor icon labels.
+The editor shares the filter model in `filter_editor/app.js`.

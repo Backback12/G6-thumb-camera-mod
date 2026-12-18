@@ -19,7 +19,7 @@ All analysis uses `original/backup1.bin`, 1,048,576 bytes with SHA-256 `278551ea
 | Area | Established | Still open and where to start |
 | --- | --- | --- |
 | Boot, update and memory | Boot copies, the SD update worker, allocator and stock filter buffers are identified. | Full startup sequence, remaining header meanings, displayed version formatting, recording-time heap headroom and whether the final `0xFF` region can be reused. [Header survey](analysis/manifest.json) · [Boot stub](analysis/header_stub_00004c_000120.txt) · [RAM evidence](FILTERS_Plan.md#lut-ram-and-expansion-evidence-2026-11-26) |
-| Buttons, lights and rotation | Photo/video key dispatch and separate LCD, status LED and photo-light paths are traced. | Physical Up-hold to event `1E`, LED timing and saved photo/video orientation. Start at the key defaults (`0x1384`) and rotation handler (`0x4031C`). [Button findings](#buttons-and-event-dispatch) |
+| Buttons, lights and rotation | Photo/video key dispatch and separate LCD, status LED and photo-light paths are traced. LCD on/off uses a GPIO bit. | LCD pin wiring and PWM capability, physical Up-hold to event `1E`, LED timing and saved photo/video orientation. [LCD pin and PWM](#lcd-pin-and-pwm) · [Button findings](#buttons-and-event-dispatch) |
 | UI and app modes | Six mode descriptors, the normal mode cycle, HUD layouts and 18 language blocks are located. | Other languages, remaining sprite uses and panel colors, plus entry/exit behavior of the omitted Play Audio mode. [UI resources](#bitmap-icons-and-ui-text) · [Mode descriptors](analysis/MODDING.md#mode-descriptors-and-cycling) |
 | Sensor and image processing | Two factory sensor profiles, ISP register packing and broad filter effects are documented. | Exact color and edge equations, tone domain, stage order, shadow noise and video behavior. Stock ID `2C` still lacks a separate camera observation. [Sensor profiles](analysis/MODDING.md#sensor-profiles-explain-baseline-differences) · [Open ISP questions](FILTERS_Plan.md#remaining-uncertainty-and-priorities) |
 | Recording, playback, storage and USB | Photo capture, video start/stop, file read/seek and app descriptors provide entry points. The string index identifies FAT, AVI and USB leads. | End-to-end recording, playback, filesystem and USB behavior lack comparable write-ups. Start with video start/stop at `0x47E14`/`0x47EB0` and the indexed driver labels. [Button handlers](#buttons-and-event-dispatch) · [String index](analysis/strings.tsv) |
@@ -46,11 +46,14 @@ For each subsequent audit, report **classified bytes / image bytes**, **reviewed
 ## Reproduce
 
 - The static [firmware editor](../firmware-editor/README.md) supports media/icon replacement, project folders, filter imports, WAV allocation and heap estimates. Uses existing code/data/WAV slots; exports stop at the original 26-custom-filter cycle limit or when no clean WAV space remains. Boot/update and trailing regions stay unchanged except the timestamp header. Icon replacement retains the shared palette and original dimensions.
+- `node --test firmware-editor/core.test.js tests/tools/compile_filters.test.js tests/filter-emulator/model.test.js tests/filter-emulator/files.test.js` verifies the editor, including allocator and ISP instructions, all 26 selections and wrap directions, exhausted or out-of-range heap, media preservation, icon bounds and protected regions.
+- `node tests/tools/export_filter_catalog.js` refreshes the embedded filter catalog and firmware editor icon labels after changes to research recipes or icon labels.
 
 - `node tests/tools/patch_g6.js --tests --round 8 --force` repeats build 11 with a newer timestamp. It compares the spatial response as a single LUT boundary moves along a smooth ramp. [Build 11 test guide](binaries/filters-11-lut-edge-order/README.md)
 - `python compile.py "firmware_profiles/<profile>"` compiles project media, icon PNGs and filter JSON, including fixed edge and bypass. Extra LUT tables fit only after the declared audio end of shortened WAVs with original directory extents. [Project format and storage](analysis/MODDING.md#custom-projects)
 - `node tests/filter-emulator/server.js` opens the dependency-free [filter editor](filter-emulator/README.md) at `http://127.0.0.1:8787`: six previews, bordered parameter sections, folder browsing/Save/Save As, comparisons, bit fields, curves and JSON copy/download. Unknown meanings are italicized; ISP equations remain approximate.
 - `node tests/tools/verify_isp.js` executes focused original OpenRISC instructions to check color adaptation/packing, factory matrices, edge controls and shared ISP setup registers, EV and unmasked tone copying.
+- `node --test tests/tools/flash_led.test.js` checks the compiler's `settings.json` handling and executes the stock and patched LED paths with the instruction runner.
 
 - `python3 tests/tools/survey.py` produces the header, string, entropy, pointer, media and filter tables in `analysis/` (requires Pillow).
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tests/tools/extract_ui.ps1` produces `analysis/icons.png`, `icons.tsv` and `ui_text.tsv` from the original (Windows/System.Drawing; no firmware writes).
@@ -75,11 +78,28 @@ The driver table at `0x8324–0x83B3` contains separate `lcd`, `led` and `ir` en
 
 | Path | Static pin values | Calls and behavior | Physical identity |
 | --- | --- | --- | --- |
-| `lcd`, handler `0x0156D4` | Port 0, mask `0x0200` → SPR `0x8000`, bit 9 | Your `0x0396D4` requests 1, `0x03935C` requests 0, `0x040880` forwards a state, and `0x015770` calls the SPR writer. Event table `0x7D75C` maps key code `0x19` to `0x040068`, which reads the cached LCD state and requests the opposite state via `0x0408B0` → `0x04083C` → property `0x10000500`. | **LCD screen toggle confirmed** for the key's short event; physical backlight wiring is inferred. |
+| `lcd`, handler `0x0156D4` | Port 0, mask `0x0200` → SPR `0x8000`, bit 9 | Startup and shutdown request 1 and 0 at `0x0396D4` and `0x03935C`. The power tap reaches the same binary property `0x10000500` through `0x04083C`. [LCD pin and PWM](#lcd-pin-and-pwm) | **LCD screen toggle confirmed** for the key's short event. Backlight-enable wiring is inferred. |
 | `led`, handler `0x0157C0` | Port 4, mask `0x0800` → SPR `0x8010`, bit 11 | Init calls with 1 at `0x0397CC`; shutdown calls with 0 at `0x039390`. Video event callback `0x048294` and another callback `0x045F04` each send a saved bit, then XOR it with 1. | Strong **blue status LED** match from behavior; physical color and callback interval remain unmeasured. |
 | `ir`, handler `0x014DD0` | Port 3, mask `0x0001` → SPR `0x800C`, bit 0 | Video button handler `0x0488A0` toggles this driver on the third held-repeat event. Photo handler `0x046EB8` changes its mode. Capture code at `0x047090–0x0470C0` calls `1 → 0 → 1 → 0`, with 50 timer ticks between changes. | Strong **white photo light** match; physical color and tick duration remain unmeasured. |
 
 The `lcd`, `led` and `ir` paths are distinct. In the decompiled photo/video callbacks, only `led` has the repeated XOR toggle and only `ir` has the capture pulses and held-button toggle. Direct writes elsewhere are not fully audited. The wall-clock hold duration and blink callback schedule remain unmeasured.
+
+### LCD pin and PWM
+
+The stock LCD toggle is a **binary GPIO operation**. The `lcd` entry at file `0x8384` registers init `0x15654` and control `0x156D4`. They read the port byte and mask from RAM `0x1142` and `0x1144`. The boot copy takes those values from file `0x1342` and `0x1344`, where the defaults are `0` and `0x0200` (port 0, bit 9). The power-button input is separately configured as port 0, mask `0x4000`.
+
+For `0x10000500`, the driver caches the supplied value at RAM `0x02007B08`. It selects pin mode `1` for a nonzero request and mode `2` for zero, then passes a literal 1 or 0 to the GPIO writer. The pin configuration routine at RAM `0x02000658` (file `0x3458`) calls the masked writers at file `0x5914` and `0x5C9C`. The latch writer at RAM `0x02002CAC` (file `0x5AAC`) does a read-modify-write at `0x5B0C..0x5B24`.
+
+| Request | Pin mode | `8080[9]` | `80C0[9]` | `81C0[9]` | `8200[9]` | `8000[9]` latch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off (`0`) | 2 | 0 | 0 | 0 | 1 | 0 |
+| On (nonzero) | 1 | 0 | 0 | 1 | 0 | 1 |
+
+The pin-configuration bits' electrical meanings remain unverified. These routines write pin masks once per request. The tap path has no timer setup, PWM period or duty write, or SPI panel command. The adjacent property `0x10000501` takes a separate panel path at `0x20788`.
+
+Read-only instruction checks matched this table for `0`, `1`, `2`, `3`, `25`, `128`, `255` and `256`. With the clock and driver dispatch stubbed, an initial tap in a normal mode sent `0` when the LCD cache was on and `1` when it was off. Held-repeat and release sent neither request. App state `1` and the force-on case at RAM `0x02012423 == 5` also suppressed the off request. [Saved decompilation](analysis/ghidra_focus.txt) · [OpenRISC listing](analysis/openrisc_000200_06c000.txt.gz) · [Instruction runner](tools/verify_isp.js)
+
+**PWM feasibility:** The physical connection from this pad to the panel or backlight circuit remains unverified. The dump includes an `SPI_JD9850` panel profile at `0x8A47C`. A separately documented JD9850 module has independent LED backlight terminals, and the related HX3302B X9S hardware guide supplies no PWM mux assignment for this G6 pad. The first hardware check is to trace the G6 pad to the display circuit and scope both the pad and backlight control during steady on, steady off and a tap. [JD9850 module specification](https://pdf.lessonsd.com/download.php?id=31#page=7) · [HX3302B X9S hardware guide](https://github.com/andrewspode/hx3302b-x9s-camera/blob/main/docs/hardware-and-firmware-guide.md)
 
 ## Buttons and event dispatch
 
@@ -100,6 +120,17 @@ Photo and Video app callbacks reach the same filter cycle and sensor property. T
 
 **White light:** Down hold changes setting `0x13` between `0x81000014` (off) and `0x81000015` (on), then photo `0x46C20 -> 0x40CD8 -> ir property 0x10000300`. Video additionally reads driver property `0x300`. This identifies the owner's white light as `ir`; `led` remains the separate status light. Other setting values exist, so this is not a complete flash-mode enum.
 
+### Flash LED profile setting
+
+The two visible blink patterns use separate drivers. In the photo capture handler, `0x47088` gates the four `ir` requests on setting `0x22`. When that branch runs, it sends `1 → 0 → 1 → 0` with 50 ticks between requests, before the still capture call at `0x47138`. Photo Down hold (`0x46EB8`) and Video Down hold (`0x488A0`) also reach the `ir` property. Video recording uses the `led` property instead. Video event `8` maps to `0x48294` at `0xA31C`, and its recording-status guard at `0x48330` uses the same `0x2C458` check as the record start/stop handlers. The callback sends alternate states at `0x48364`. The wall-clock blink rate is unmeasured.
+
+| Setting enabled | Exact file edit | Effect |
+| --- | --- | --- |
+| Photo/fill light | `0x14E30: 00 00 C4 A9 -> 00 00 C0 A9` | The shared `ir` setter selects its stock off branch for every write. Its getter still reports the GPIO driver's cached state. |
+| Video recording blink | `0x48350: 01 00 A3 A4 -> 00 00 A3 A4` | Both recording phases send off to the status LED. The first recording callback sets it off. Record stop still restores the steady status light. |
+
+The compiler checks both original instructions before applying either edit. The Down-hold handlers still run their menu/setting logic, so the flash icon can change even with the light held off. The audio recording callback at `0x45F04` and general status LED actions keep their original behavior. [Saved decompilation](analysis/ghidra_focus.txt) · [OpenRISC listing](analysis/openrisc_000200_06c000.txt.gz)
+
 **Rotation:** `0x4031C` toggles RAM byte `0x0201242A` and calls `0x40218`. That routine blanks the LCD, calls `0x3A3BC` with both orientation flags equal, chooses a sensor path using the `H63P` / `H63S_DVP_L` identifier, waits 100 ticks, then restores the LCD. Display calls `0x201EC/0x202C8` change scan/orientation state; sensor calls include `0x5A2B8` and `0x16AF4/16B4C`. This fits the owner's observation that live view, icons, audio UI and settings all rotate. Saved JPEG/video orientation is untested. The event handler excludes app-state IDs `3/5/6/8`; it is not an unconditional global rotation API.
 
 ### Candidate button changes for hardware testing
@@ -111,7 +142,7 @@ These edits are **not applied**. Check the full original instruction bytes befor
 | Power tap wakes/keeps LCD on | `0x400B8: 02 00 60 9C -> 03 00 60 9C` | Changes the "LCD currently on" request from 2 (off) to 3 (on). The already-off case also requests 3. Retains the callback's activity bookkeeping and separate power-hold handler. Verify wake after the LCD timeout, long-power shutdown and mode changes. |
 | Disable the rotation event | `0x4032C: 17 00 00 0C -> 17 00 00 00` | Replaces conditional `l.bnf` with unconditional `l.j` to the existing epilogue `0x40388`, skipping the rotation body. Verify Up tap, Menu hold and orientation across modes. Confirm this event is the actual Up-hold source on the camera first. |
 
-The power edit disables only manual LCD-off on tap. Automatic LCD timeout remains: setting `9`, resolved by `0x49854`, is checked at `0x40920` against the last-activity tick at RAM `0x02010430`. Setting 8 is the separate idle-power path. No named registry switch for disabling only the tap was found; patch the event request rather than the GPIO driver.
+The wake-only change is a one-byte immediate edit in the event handler. It preserves the automatic LCD timeout, where setting `9` is resolved by `0x49854` and checked at `0x40920` against the last-activity tick at RAM `0x02010430`. Setting `8` is the separate idle-power path. Dimming would need a separate PWM implementation after the [LCD pin and circuit](#lcd-pin-and-pwm) are verified. The existing LCD property gives two output states.
 
 To replace rotation with a specific filter later, change the `0x4036C..0x40384` action block while preserving callback guards/return handling. Keep cycle index RAM `0x02012508` consistent: for table slot `s` (`0..25`), set it to `s-1`, then call `0x398E4(1)`; normal uses `0x398E4(0)`. Calling `0x59478(id)` alone bypasses that index. Choose the desired ID and applicable modes before building this patch.
 
